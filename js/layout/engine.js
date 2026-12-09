@@ -1,9 +1,9 @@
 // 동적 레이아웃 엔진
 // 프로젝트 상태(활성 모듈, 이미지 비율, 텍스트 분량, 우선순위, 사용자 지정)를 받아
 // 절대 좌표 노드 목록(Scene)을 계산한다. 조합별 고정 템플릿은 없다.
-import { MODULE_TYPES, moduleHasContent, placementOf } from '../core/schema.js';
+import { MODULE_TYPES, moduleHasContent, placementOf, visibleChars, arrangeOf, charName } from '../core/schema.js';
 import { renderBlock } from '../render/blocks.js';
-import { measureBlock } from './measure.js';
+import { measureBlock, measureContentSpan } from './measure.js';
 import { clamp } from '../util.js';
 import { effectiveCrop } from '../core/assets.js';
 
@@ -77,8 +77,12 @@ export function analyzeCenter(project) {
   }
   const header = flow.find((m) => m.type === 'pairInfo') || null;
   const illust = flow.find((m) => m.type === 'pairIllust') || null;
-  const info = flow.filter((m) => m.type !== 'pairInfo' && m.type !== 'pairIllust');
-  return { header, illust, info, free };
+  const isSection = (m) => MODULE_TYPES[m.type]?.role === 'section';
+  const info = flow.filter((m) => m.type !== 'pairInfo' && m.type !== 'pairIllust' && !isSection(m));
+  // 아래 섹션: 독립 영역 'below' (예전 저장본처럼 페어에 남은 섹션도 함께)
+  const below = (project.regions.below?.modules || []).filter((m) => moduleHasContent(m) && !isFree(m));
+  const sections = [...flow.filter(isSection), ...below.filter(isSection)];
+  return { header, illust, info, free, sections };
 }
 
 // ---------- 3단계: 캐릭터 비주얼 영역 크기·배치 (A 기준 로컬 좌표, 바깥=0) ----------
@@ -192,7 +196,8 @@ function blockHeight(b, w) {
   }
   b._mw = b._mw || {};
   if (b._mw[w] == null) b._mw[w] = measureBlock(b.el, w);
-  return b._mw[w];
+  // 사용자가 늘린 높이 (내용보다 작아지지는 않음 → 글자 잘림 방지)
+  return Math.max(b._mw[w], b.module.layout?.minH || 0);
 }
 
 function layoutInfo(blocks, width, G) {
@@ -285,29 +290,252 @@ function placeInfo(info, x0, y0, G, targetH, nodes, regionKey, threshold = 0, mi
   }
 }
 
-// 상단 줄 채우기: 캐릭터 영역 전체 폭을 쓰고 바깥쪽 끝에 정렬 (A는 왼쪽 끝, B는 오른쪽 끝)
-// 글 블록(이름·성격 등)이 위, 팔레트 같은 칩 블록이 아래(이미지 쪽)에 쌓인다.
-const COMPACT = new Set(['palette', 'symbols']);
-function packTop(blocks, cols, G) {
-  if (!cols.length) return null;
-  const range = [cols[0][0], cols[cols.length - 1][1]];
-  const w = range[1] - range[0];
-  const ordered = [...blocks.filter((b) => !COMPACT.has(b.module.type)), ...blocks.filter((b) => COMPACT.has(b.module.type))];
-  const placed = [];
-  let base = 0;
-  for (const b of ordered.reverse()) {
-    const hh = blockHeight(b, w);
-    placed.push({ b, x0: range[0], x1: range[1], base, h: hh });
-    base += hh + G;
+// 상단 줄 채우기: 글 블록(이름·성격 등)은 캐릭터 영역 전체 폭에서 바깥쪽 끝에 정렬 (A는 왼쪽, B는 오른쪽).
+// 팔레트 같은 칩 블록은 두상 열 바로 위에 두상 폭에 꽉 맞게 놓는다.
+// 표정 칸은 대표 이미지(전신) 열 바로 위에 그 폭에 맞춘다.
+// 각 블록은 자기 가로 범위와 겹치는 블록들 위에 쌓인다 (서로 다른 열의 팔레트·표정은 같은 높이에 나란히).
+const COMPACT = new Set(['palette', 'symbols', 'expressions']);
+
+// 표정 격자: 열 수는 폭 w 안에서 칸 크기(size)에 맞춰 정하고(폭이 모자라면 75%까지 줄여 더 넣음) 줄마다 개수를 고르게.
+// 칸 크기를 키우면 격자가 그만큼 넓어짐 (대표 이미지 폭을 넘으면 바깥쪽으로 퍼짐)
+function exprGrid(b, w) {
+  const grid = b.el.querySelector('.expr');
+  const n = grid ? grid.children.length : 1;
+  const size = b.module.data.size || 120;
+  const fs = parseFloat(b.el.style.getPropertyValue('--fs')) || 27;
+  const g = fs * 0.32;
+  let cols = clamp(Math.floor((w + g) / (Math.min(size, w) * 0.75 + g)), 1, Math.max(1, n));
+  const rows = Math.ceil(n / cols);
+  cols = Math.ceil(n / rows);
+  return { cols, g, size, gw: cols * size + (cols - 1) * g };
+}
+// 칸 크기(px)를 격자에 적용
+function setupExprFill(b, cols, cell) {
+  const grid = b.el.querySelector('.expr');
+  if (!grid) return;
+  const key = cols + ':' + Math.round(cell);
+  if (grid.dataset.fillKey === key) return;
+  grid.dataset.fillKey = key;
+  grid.classList.add('fill');
+  grid.style.setProperty('--excols', cols);
+  grid.style.setProperty('--exmax', Math.floor(cell * 100) / 100 + 'px');
+  b._mw = {};
+}
+// 표정 블록의 폭과 칸 크기: 사용자가 블록 너비를 직접 바꿨으면 그 너비를 칸이 꽉 채움
+function exprBox(b, baseW, maxW) {
+  const uw = b.module.layout?.width;
+  if (uw) {
+    const w = Math.min(Math.max(120, uw), maxW);
+    const { cols, g } = exprGrid(b, w);
+    setupExprFill(b, cols, (w - (cols - 1) * g) / cols);
+    return w;
   }
-  return { h: Math.max(0, base - G), placed };
+  let { cols, g, size, gw } = exprGrid(b, Math.min(baseW, maxW));
+  // 칸이 커서 세로로 길게 쌓이면, 옆으로 자리가 있는 만큼 열을 늘림 (줄마다 고르게)
+  const n = b.el.querySelector('.expr')?.children.length || 1;
+  for (let guard = 0; guard < 12 && cols < n && Math.ceil(n / cols) > cols && (cols + 1) * size + cols * g <= maxW; guard++) {
+    cols++;
+    cols = Math.ceil(n / Math.ceil(n / cols));
+    gw = cols * size + (cols - 1) * g;
+  }
+  const w = Math.min(gw, maxW);
+  setupExprFill(b, cols, Math.min(size, (w - (cols - 1) * g) / cols));
+  return w;
+}
+
+function packTop(blocks, cols, G, key, side, heroCol = null) {
+  if (!cols.length) return null;
+  const full = [cols[0][0], cols[cols.length - 1][1]];
+  const hasShots = side && side.w > 0 && side.items.some((i) => i.role === 'shot');
+  const outer = hasShots ? (key === 'A' ? cols[0] : cols[cols.length - 1]) : null;
+  const text = blocks.filter((b) => !COMPACT.has(b.module.type));
+  const chips = blocks.filter((b) => COMPACT.has(b.module.type));
+  const placed = [];
+  // 가로 범위가 겹치는 이미 놓인 블록들 위의 높이
+  const baseFor = (x0, x1) => placed.reduce((m, pl) => (Math.min(pl.x1, x1) - Math.max(pl.x0, x0) > 1 ? Math.max(m, pl.base + pl.h + G) : m), 0);
+  // 아래(이미지 쪽)부터: 칩 블록 → 글 블록
+  for (const b of [...chips].reverse()) {
+    let r = full;
+    if (outer && b.module.type === 'palette') {
+      r = outer;
+      if (!b.el.querySelector('.palette.fill')) { b.el.querySelector('.palette')?.classList.add('fill'); b._mw = {}; }
+    } else if (b.module.type === 'expressions') {
+      // 대표 이미지(전신) 가운데 위에 놓고, 넓어지면 바깥쪽으로 퍼짐 (페어명 쪽으로는 넘어가지 않음)
+      const gw = exprBox(b, heroCol ? heroCol.w : full[1] - full[0], full[1] - full[0]);
+      const c = heroCol ? heroCol.c : (full[0] + full[1]) / 2;
+      const x0 = clamp(c - gw / 2, full[0], Math.max(full[0], full[1] - gw));
+      r = [x0, x0 + gw];
+    }
+    const hh = blockHeight(b, r[1] - r[0]);
+    placed.push({ b, x0: r[0], x1: r[1], base: baseFor(r[0], r[1]), h: hh });
+  }
+  // 글 블록: 전체 폭, 또는 (더 낮게 놓일 수 있으면) 높은 칩 블록(표정 등)을 피한 옆자리.
+  // → 표정 칸이 팔레트보다 높아도 글과 팔레트 사이에 빈 여백이 생기지 않음
+  for (const b of [...text].reverse()) {
+    const cands = [full];
+    for (const pl of placed) {
+      const r = key === 'B' ? [pl.x1 + G, full[1]] : [full[0], pl.x0 - G];
+      if (r[1] - r[0] >= TOP_TEXT_MIN_W) cands.push(r);
+    }
+    let best = null;
+    for (const r of cands) {
+      const fw = r[1] - r[0];
+      const uw = b.module.layout?.width;
+      const w = uw && uw < fw ? Math.max(120, uw) : fw;
+      const x0 = key === 'B' ? r[1] - w : r[0];
+      const hh = blockHeight(b, w);
+      const base = baseFor(x0, x0 + w);
+      if (!best || base + hh < best.base + best.h - 0.5) best = { b, x0, x1: x0 + w, base, h: hh };
+    }
+    placed.push(best);
+  }
+  return { h: Math.max(0, ...placed.map((pl) => pl.base + pl.h)), placed };
 }
 
 // ---------- 메인 ----------
+// 보이는 캐릭터 목록·배치 방식에 따라: 1~2명 마주보기 = 페어 배치(A 자리·B 자리에 실제 캐릭터를 끼워 계산 후 키를 되돌림)
+const EMPTY_REGION = (key) => ({ key, name: '', design: {}, heroOverride: 'auto', modules: [], hidden: false });
+// 페어 정보가 비활성일 때: '페어 기본 정보'의 제목·소제목·키워드만 위쪽에 (나머지 페어 칸은 안 보임, 내용은 그대로)
+function headerOnlyPair(pair) {
+  const mods = (pair?.modules || []).filter((m) => m.type === 'pairInfo' && m.enabled).map((m) => ({ ...m, layout: { ...m.layout, mode: 'flow' }, data: { ...m.data, fields: [] } }));
+  return { ...(pair || EMPTY_REGION('pair')), modules: mods };
+}
 export function computeLayout(project) {
+  const ar = arrangeOf(project);
+  const vis = visibleChars(project);
+  let kA = null, kB = null;
+  if (vis.length === 1) { if (ar.align === 'right') kB = vis[0]; else kA = vis[0]; }
+  else if (vis.length >= 2) { kA = vis[0]; kB = vis[1]; }
+  if (ar.mode === 'one' && vis.length >= 2) return layoutGroup(project, vis, ar.align === 'right');
+  return layoutFace(project, kA, kB, ar.pairActive);
+}
+
+// unit = 다인 배치용 캐릭터 한 명 단위 (페어 칸·제목·아래 섹션 없이)
+function layoutFace(project, kA, kB, pairActive, unit = false) {
+  const view = { ...project, regions: { ...project.regions,
+    A: kA ? project.regions[kA] : EMPTY_REGION('A'),
+    B: kB ? project.regions[kB] : EMPTY_REGION('B'),
+    pair: unit ? EMPTY_REGION('pair') : pairActive ? project.regions.pair : headerOnlyPair(project.regions.pair),
+    ...(unit ? { below: EMPTY_REGION('below') } : {}) } };
+  const ctx = { nameA: kA ? charName(project, kA) : 'A', nameB: kB ? charName(project, kB) : 'B', keyA: kA, keyB: kB, real: project };
+  const L = layoutPairCore(view, ctx);
+  // 자리 키(A/B) → 실제 캐릭터 키
+  const map = { A: kA || 'A', B: kB || 'B' };
+  for (const n of L.nodes) if (n.region === 'A' || n.region === 'B') n.region = map[n.region];
+  const o = L.meta.origin;
+  L.meta.origin = { ...o, [map.A]: o.A, [map.B]: o.B };
+  L.meta.hero = { [map.A]: L.meta.heroA, [map.B]: L.meta.heroB };
+  L.meta.slots = { A: kA, B: kB };
+  return L;
+}
+
+// ---------- 다인(한 방향) 배치 ----------
+// 캐릭터마다 한 명짜리 외관표처럼 계산(왼쪽 정렬 = A 방향, 오른쪽 정렬 = B 방향으로 뒤집음) → 한 줄에 GROUP_PER_ROW명씩,
+// 같은 줄은 이미지 띠(bandTop)를 맞춤. 맨 위 = 페어 기본 정보의 제목·소제목·키워드, 맨 아래 = 아래 섹션
+export const GROUP_PER_ROW = 3;
+function layoutGroup(project, vis, right) {
+  const D = project.design;
+  const G = D.gap, P = D.padding;
+  const ctx = { nameA: charName(project, vis[0]), nameB: charName(project, vis[1] || vis[0]), real: project };
+  const units = vis.map((k) => {
+    const L = layoutFace(project, right ? null : k, right ? k : null, false, true);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const n of L.nodes) { if (n.kind === 'deco') continue; x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + n.w); y1 = Math.max(y1, n.y + n.h); }
+    if (x0 === Infinity) { x0 = P; y0 = P; x1 = P + 320; y1 = P + 200; }
+    return { k, L, x0, y0, w: x1 - x0, h: y1 - y0, band: (L.meta.bandTop ?? y0) - y0 };
+  });
+  const GX = G * 2.5, GY = G * 3;
+  const rows = [];
+  for (let i = 0; i < units.length; i += GROUP_PER_ROW) rows.push(units.slice(i, i + GROUP_PER_ROW));
+  const rowW = (r) => r.reduce((t, u) => t + u.w, 0) + GX * (r.length - 1);
+  const totalW = Math.max(...rows.map(rowW));
+  const nodes = [];
+  const origin = {};
+  // 맨 위 제목 줄 (페어 기본 정보의 제목·소제목·키워드만)
+  let y = 0;
+  const hp = headerOnlyPair(project.regions.pair);
+  const hm = hp.modules.find((m) => moduleHasContent(m));
+  if (hm) {
+    const view = { ...project, regions: { ...project.regions, pair: hp } };
+    const hb = makeBlocks(view, 'pair', [hm], ctx)[0];
+    const hw = Math.min(Math.max(totalW, 480), 1600);
+    const hh = blockHeight(hb, hw);
+    nodes.push({ kind: 'block', id: hm.id, moduleId: hm.id, region: 'pair', role: 'header', el: hb.el, x: (totalW - hw) / 2, y, w: hw, h: hh, z: 2 });
+    y += hh + G * 1.5;
+  }
+  const decoYs = new Set();
+  for (const r of rows) {
+    const rw = rowW(r);
+    let x = right ? totalW - rw : 0;
+    const band = Math.max(...r.map((u) => u.band));
+    let rowBottom = y;
+    for (const u of r) {
+      const dx = x - u.x0, dy = y + (band - u.band) - u.y0;
+      for (const n of u.L.nodes) {
+        if (n.kind === 'deco') {
+          const ny = Math.round(n.y + dy);
+          if (decoYs.has(ny)) continue;
+          decoYs.add(ny); nodes.push({ ...n, y: n.y + dy }); continue;
+        }
+        nodes.push({ ...n, x: n.x + dx, y: n.y + dy });
+      }
+      const o = u.L.meta.origin[u.k];
+      if (o) origin[u.k] = { x: o.x + dx, y: o.y + dy };
+      rowBottom = Math.max(rowBottom, y + (band - u.band) + u.h);
+      x += u.w + GX;
+    }
+    y = rowBottom + GY;
+  }
+  // 아래 섹션: 전체 폭으로 차례로
+  const below = (project.regions.below?.modules || []).filter((m) => moduleHasContent(m) && !isFree(m) && MODULE_TYPES[m.type]?.role === 'section');
+  if (below.length) {
+    const w = Math.max(totalW, 1200);
+    let sy = y - GY + G * 2.2;
+    for (const m of below) {
+      const el = renderBlock(project, 'below', m, { ...ctx, sectionW: w });
+      const hh = Math.max(measureBlock(el, w), m.layout?.minH || 0);
+      const gap = Math.max(0, m.layout?.gapAbove || 0);
+      sy += gap;
+      nodes.push({ kind: 'block', id: m.id, moduleId: m.id, region: 'below', role: 'section', el, x: (totalW - w) / 2, y: sy, w, h: hh, z: 2, ...(gap ? { manual: true } : {}) });
+      sy += hh + G * 1.6;
+    }
+  }
+  // 수동 조정(제목·아래 섹션; 캐릭터 칸은 한 명 단위 계산에서 이미 반영)
+  const modMap = {};
+  for (const k of ['pair', 'below']) for (const m of project.regions[k]?.modules || []) modMap[m.id] = m;
+  for (const n of nodes) {
+    if (n.region !== 'pair' && n.region !== 'below') continue;
+    const m = modMap[n.moduleId]; if (!m) continue;
+    const L = m.layout || {};
+    const off = L.offsets?.[n.id];
+    if (off && n.role !== 'section' && (off.x || off.y)) { n.x += off.x; n.y += off.y; n.manual = true; n.allowOverlap = true; }
+    n.z = (n.z || 1) + (L.z || 0) * 10; n.locked = !!L.locked;
+  }
+  // 캔버스 = 요소 영역 + 사방 같은 여백
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of nodes) {
+    if (n.kind === 'deco') continue;
+    let bx = n.x, by = n.y, bw = n.w, bh = n.h;
+    if (n.rot) {
+      const a = n.rot * Math.PI / 180, c = Math.abs(Math.cos(a)), s2 = Math.abs(Math.sin(a));
+      bw = n.w * c + n.h * s2; bh = n.w * s2 + n.h * c; bx = n.x + n.w / 2 - bw / 2; by = n.y + n.h / 2 - bh / 2;
+    }
+    minX = Math.min(minX, bx); minY = Math.min(minY, by); maxX = Math.max(maxX, bx + bw); maxY = Math.max(maxY, by + bh);
+  }
+  if (minX === Infinity) { minX = 0; minY = 0; maxX = 320 - P * 2; maxY = 200 - P * 2; }
+  const dx = P - minX, dy = P - minY;
+  for (const n of nodes) { n.x += dx; n.y += dy; }
+  const width = Math.max(Math.round(maxX - minX + P * 2), 320);
+  const height = Math.max(Math.round(maxY - minY + P * 2 + Math.max(0, D.extraBottom || 0)), 200);
+  for (const n of nodes) if (n.kind === 'deco') { n.x = P; n.w = width - P * 2; }
+  const hero = Object.fromEntries(units.map((u) => [u.k, u.L.meta.hero?.[u.k] ?? null]));
+  return { width, height, nodes, meta: { group: true, rows: rows.map((r) => r.map((u) => u.k)), hero, shift: { x: dx, y: dy },
+    origin: Object.fromEntries(Object.entries(origin).map(([k, o]) => [k, { x: o.x + dx, y: o.y + dy }])), slots: {} } };
+}
+
+function layoutPairCore(project, ctx) {
   const D = project.design;
   const G = D.gap, P = D.padding, H = D.bandHeight;
-  const ctx = { nameA: profileName(project, 'A'), nameB: profileName(project, 'B') };
   const S = { A: analyzeSide(project, 'A'), B: analyzeSide(project, 'B') };
   const C = analyzeCenter(project);
   const nodes = [];
@@ -369,7 +597,8 @@ export function computeLayout(project) {
   let rightNeed = textOnlyB ? halfBand + INFO_MIN_W : 0;
   if (soloA || soloB) leftNeed = rightNeed = INFO_MIN_W / 2;
   if (centerUnder) { leftNeed = Math.max(leftNeed, cUW / 2); rightNeed = Math.max(rightNeed, cUW / 2); }
-  const headerW0 = C.header ? (hasTopSides ? Math.max(centerBandW, 480) : 0) : 0;
+  // 캐릭터가 하나도 안 보이면 제목 줄이 너무 좁아지지 않게 기본 폭
+  const headerW0 = C.header ? (hasTopSides ? Math.max(centerBandW, 480) : (bandW === 0 ? 1200 : 0)) : 0;
   if (headerW0) { leftNeed = Math.max(leftNeed, headerW0 / 2); rightNeed = Math.max(rightNeed, headerW0 / 2); }
   let shift = Math.max(0, leftNeed - centerLine);
   let extraRight = Math.max(0, rightNeed - (bandW - centerLine));
@@ -412,8 +641,23 @@ export function computeLayout(project) {
     const hh = hb ? blockHeight(hb, hw) : 0;
     const hL = cLine - hw / 2 - G, hR = cLine + hw / 2 + G;
     const clipCols = (cols, key) => cols.map(([a0, a1]) => (key === 'A' ? [a0, Math.min(a1, hb ? hL : a1)] : [Math.max(a0, hb ? hR : a0), a1])).filter(([a0, a1]) => a1 - a0 >= TEXT_MIN_W * 0.6);
-    const packA = topA.length ? packTop(topA, clipCols(colsA, 'A').length ? clipCols(colsA, 'A') : [[P, hb ? hL : cLine]], G) : null;
-    const packB = topB.length ? packTop(topB, clipCols(colsB, 'B').length ? clipCols(colsB, 'B') : [[hb ? hR : cLine, W - P]], G) : null;
+    // 대표 이미지 열: 가운데·폭, 그리고 놓을 수 있는 가로 범위(페어명 앞까지)
+    const heroCol = (key, cols) => {
+      const s = sz[key];
+      if (!s.hero || !cols.length) return null;
+      const x0 = ox + (key === 'A' ? xA : xB);
+      const r = key === 'A' ? [x0 + s.w - s.hero.w, x0 + s.w] : [x0, x0 + s.hero.w];
+      let lo = cols[0][0], hi = cols[cols.length - 1][1];
+      if (hb) { if (key === 'A') hi = Math.min(hi, hL); else lo = Math.max(lo, hR); }
+      // 대표 이미지 열 중 페어명에 가리지 않는 부분 안에서만 (옆 열의 팔레트·두상 위로 넘어가지 않음)
+      lo = Math.max(lo, r[0]); hi = Math.min(hi, r[1]);
+      if (hi - lo < 100) return null;
+      return { c: (r[0] + r[1]) / 2, w: hi - lo, lo, hi };
+    };
+    const tcA = clipCols(colsA, 'A').length ? clipCols(colsA, 'A') : [[P, hb ? hL : cLine]];
+    const tcB = clipCols(colsB, 'B').length ? clipCols(colsB, 'B') : [[hb ? hR : cLine, W - P]];
+    const packA = topA.length ? packTop(topA, tcA, G, 'A', sz.A, heroCol('A', tcA)) : null;
+    const packB = topB.length ? packTop(topB, tcB, G, 'B', sz.B, heroCol('B', tcB)) : null;
     const rowH = Math.max(hh, packA?.h || 0, packB?.h || 0);
     const rowBottom = y + rowH;
     for (const [pk, key] of [[packA, 'A'], [packB, 'B']]) {
@@ -461,13 +705,20 @@ export function computeLayout(project) {
     }
     return b;
   };
-  const packBelow = (blocks, cand, key) => {
+  const packBelow = (blocks, cand0, key) => {
     for (const b of blocks) {
       let best = null;
+      // 사용자가 너비를 정했으면 그 너비가 들어가는 자리만 후보로 (없으면 가장 넓은 자리)
+      const uw0 = !b.image && b.module.layout?.width;
+      let cand = cand0;
+      if (uw0) {
+        const fit = cand0.filter(([a0, a1]) => a1 - a0 >= uw0 - 1);
+        cand = fit.length ? fit : [cand0.reduce((m, r) => (r[1] - r[0] > m[1] - m[0] ? r : m), cand0[0])];
+      }
       for (const [x0, x1] of cand) {
         const w = x1 - x0;
         const top = bottomAt(x0, x1, bandTop);
-        const hh = blockHeight(b, b.image ? w : w);
+        const hh = blockHeight(b, uw0 ? Math.min(uw0, w) : w);
         const iw = b.image ? b._img.w : w;
         const bottom = top + hh;
         // 아래 끝이 가장 위인 자리 우선, 비슷하면 넓은 자리
@@ -482,7 +733,7 @@ export function computeLayout(project) {
         // 사용자가 지정한 너비 (범위 이내, 바깥쪽 정렬)
         let bx = best.x0, bw = best.x1 - best.x0, hh = best.h;
         const uw = b.module.layout?.width;
-        if (uw && uw < bw) { const nw = Math.max(200, uw); if (key === 'B') bx += bw - nw; bw = nw; hh = blockHeight(b, bw); }
+        if (uw && uw < bw) { const nw = Math.max(120, uw); if (key === 'B') bx += bw - nw; bw = nw; hh = blockHeight(b, bw); }
         nodes.push({ kind: 'block', id: b.module.id, moduleId: b.module.id, region: key, role: 'info', el: b.el, x: bx, y: best.top, w: bw, h: hh, z: 2 });
       }
     }
@@ -527,20 +778,65 @@ export function computeLayout(project) {
       else {
         const b = makeBlocks(project, key, [m], ctx)[0];
         if (b.image) nodes.push({ ...base, kind: 'image', id: m.id, image: b.image, aspect: b.aspect, h: r.w / b.aspect });
-        else nodes.push({ ...base, kind: 'block', id: m.id, el: b.el, h: measureBlock(b.el, r.w) });
+        else {
+          // 자유 배치한 표정: 블록 너비를 칸이 꽉 채움 (크기 조절하면 칸도 커짐)
+          if (m.type === 'expressions') { const { cols, g } = exprGrid(b, r.w); setupExprFill(b, cols, (r.w - (cols - 1) * g) / cols); }
+          nodes.push({ ...base, kind: 'block', id: m.id, el: b.el, h: blockHeight(b, r.w) });
+        }
       }
     }
   }
 
+  // 아래 섹션 (의상 디테일 등): 외관표 전체 아래에, 외관표와 같은 폭으로 차례로 쌓음
+  if (C.sections.length) {
+    let x0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const n of nodes) {
+      if (n.kind === 'deco' || n.free) continue;
+      x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x + n.w); y1 = Math.max(y1, n.y + n.h);
+    }
+    if (x0 === Infinity) { x0 = 0; x1 = 1600; y1 = -G * 2; }
+    // 부분 내보내기: 캐릭터 없이 섹션만(+제목) 내보낼 때는 지금 전체 외관표의 섹션 폭을 그대로 (project._sectionW, 내보내기용 복사본에만 있음)
+    const onlyHeader = nodes.every((n) => n.kind === 'deco' || n.free || n.role === 'header');
+    if (project._sectionW > 0 && onlyHeader) {
+      const hn = nodes.find((n) => n.role === 'header');
+      const cx = hn ? hn.x + hn.w / 2 : project._sectionW / 2;
+      x0 = cx - project._sectionW / 2; x1 = cx + project._sectionW / 2;
+      y1 = hn ? hn.y + hn.h : -G * 2;
+    }
+    const w = Math.max(x1 - x0, 1200);
+    let y = y1 + G * 2.2;
+    for (const m of C.sections) {
+      const sk = project.regions.below?.modules.includes(m) ? 'below' : 'pair';
+      const el = renderBlock(project, sk, m, { ...ctx, sectionW: w });
+      const hh = Math.max(measureBlock(el, w), m.layout?.minH || 0);
+      // 섹션 위 여백(끌어서 조절, 0 이상) → 아래 섹션들도 함께 밀려 겹치지 않음
+      const gap = Math.max(0, m.layout?.gapAbove || 0);
+      y += gap;
+      nodes.push({ kind: 'block', id: m.id, moduleId: m.id, region: sk, role: 'section', el, x: x0, y, w, h: hh, z: 2, ...(gap ? { manual: true } : {}) });
+      y += hh + G * 1.6;
+    }
+  }
+
+  // 상징물 블록은 내용(칸들) 폭에 딱 맞춤 → 선택 상자가 칸만 감싸고, 손잡이로 크기를 바꾸기 쉬움
+  for (const n of nodes) {
+    if (n.kind !== 'block' || !n.el?.classList) continue;
+    if (!n.el.querySelector(':scope > .symbols')) continue;
+    const sp = measureContentSpan(n.el, n.w, ':scope > .symbols > .sym, :scope > .sb-title > span');
+    if (!sp) continue;
+    const x0 = Math.max(0, sp.left - sp.padL), x1 = Math.min(n.w, sp.right + sp.padR);
+    if (x1 - x0 < n.w - 1) { n.x += x0; n.w = Math.ceil(x1 - x0); }
+  }
+
   // 수동 조정 반영: 노드별 위치 오프셋, 레이어 순서, 잠금 (자동 배치는 사용자 값을 덮어쓰지 않음)
   const modMap = {};
-  for (const k of ['A', 'pair', 'B']) for (const m of project.regions[k].modules) modMap[m.id] = m;
+  for (const k of ['A', 'pair', 'B', 'below']) for (const m of project.regions[k]?.modules || []) modMap[m.id] = m;
   for (const n of nodes) {
     const m = n.moduleId && modMap[n.moduleId];
     if (!m) continue;
     const L = m.layout || {};
     const off = L.offsets?.[n.id];
-    if (off && !n.free && (off.x || off.y)) { n.x += off.x; n.y += off.y; n.manual = true; n.allowOverlap = true; }
+    // 아래 섹션은 끌어서 순서만 바꿈(겹치지 않게) → 예전에 저장된 끌기 값은 무시
+    if (off && !n.free && n.role !== 'section' && (off.x || off.y)) { n.x += off.x; n.y += off.y; n.manual = true; n.allowOverlap = true; }
     n.z = (n.z || 1) + (L.z || 0) * 10; // 레이어 순서: 한 단계 = 10 (흐름 요소와 자유 요소를 함께 정렬)
     n.locked = !!L.locked;
   }

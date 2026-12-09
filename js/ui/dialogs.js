@@ -5,7 +5,8 @@ import { db, storageEstimate } from '../storage/db.js';
 import { projectToFile, fileToProject, saveFile, safeName, projectToTemplate, projectFromTemplate, applyTemplateDesign } from '../storage/files.js';
 import { renderPNG, maxCanvasPixels } from '../export/png.js';
 import { pickFile, assetUrl } from '../core/assets.js';
-import { starterProject } from '../core/schema.js';
+import { starterProject, regionKeys, charKeys, MODULE_TYPES } from '../core/schema.js';
+import { computeLayout } from '../layout/engine.js';
 import { uid } from '../util.js';
 
 const fmtTime = (t) => {
@@ -17,7 +18,7 @@ const fmtSize = (b) => (b > 1e9 ? (b / 1e9).toFixed(1) + 'GB' : b > 1e6 ? (b / 1
 
 // 프로젝트 대표 이미지 (목록 썸네일용)
 function thumbOf(project) {
-  for (const k of ['pair', 'A', 'B']) for (const m of project.regions[k].modules) {
+  for (const k of regionKeys(project)) for (const m of project.regions[k].modules) {
     const id = m.data?.image?.assetId || m.data?.images?.find?.((x) => x.assetId)?.assetId;
     if (id) return id;
   }
@@ -32,6 +33,12 @@ export function openSaveDialog(store, persist) {
     stat.textContent = persist.enabled
       ? `이 브라우저에 자동 저장되고 있습니다${persist.lastSaved ? ` (마지막 저장 ${fmtTime(persist.lastSaved)})` : ''}. 올린 이미지도 함께 보관되어 새로고침해도 사라지지 않습니다.`
       : '이 브라우저에서는 자동 저장을 쓸 수 없습니다. 아래 ‘파일로 내려받기’로 보관해 주세요.';
+    const cs = persist.cloudState;
+    stat.textContent += cs === 'ok' || cs === 'syncing'
+      ? ' 내 계정의 클라우드에도 함께 저장되어, 앱을 껐다 켜거나 다른 기기에서 열어도 이어서 작업할 수 있습니다 (나만 볼 수 있음).'
+      : cs === 'error' || cs === 'full'
+        ? ' 클라우드 저장에 실패했습니다. 중요한 작업은 ‘파일로 내려받기’로도 보관해 주세요.'
+        : cs === 'off' ? ' 이 화면에서는 클라우드 저장을 쓸 수 없어, 앱을 지우거나 저장소가 비워지면 사라질 수 있습니다.' : '';
   };
   refresh();
   const tplName = textInput(P.name + ' 템플릿', () => {}, { placeholder: '템플릿 이름' });
@@ -112,7 +119,7 @@ export async function openProjectsDialog(store, persist, { onOpened } = {}) {
     const list = persist.enabled ? await db.listTemplates() : [];
     if (!list.length) { content.replaceChildren(h('div', { class: 'hint' }, '저장한 템플릿이 없습니다. ‘저장 → 템플릿으로 저장’으로 지금 디자인을 템플릿으로 남길 수 있습니다.')); return; }
     content.replaceChildren(h('div', { class: 'tpl-list' }, list.map((t) => h('div', { class: 'tpl-row' },
-      h('div', { class: 'grow' }, h('b', {}, t.name), h('div', { class: 'hint', style: { margin: 0 } }, `${fmtTime(t.createdAt)} · 모듈 ${['A', 'pair', 'B'].reduce((n, k) => n + t.project.regions[k].modules.length, 0)}개`)),
+      h('div', { class: 'grow' }, h('b', {}, t.name), h('div', { class: 'hint', style: { margin: 0 } }, `${fmtTime(t.createdAt)} · 모듈 ${Object.values(t.project.regions).reduce((n, r) => n + (r?.modules?.length || 0), 0)}개`)),
       h('button', { class: 'btn small', onclick: async () => { await persist.hydrate(t.project); await persist.startNew(projectFromTemplate(t, t.name + ' 새 외관표')); done(); toast('템플릿으로 새 외관표를 시작했습니다'); } }, '새 외관표로 시작'),
       h('button', { class: 'btn small', onclick: async () => { await persist.hydrate(t.project); store.update((p) => { applyTemplateDesign(p, t); }, { label: 'struct' }); done(); toast('현재 외관표에 템플릿 디자인을 적용했습니다 (Ctrl+Z로 되돌리기)'); } }, '지금 외관표에 디자인만 적용'),
       h('button', { class: 'btn small danger', onclick: async () => { await db.deleteTemplate(t.id); drawTemplates(); } }, '삭제')))));
@@ -128,9 +135,46 @@ export async function openProjectsDialog(store, persist, { onOpened } = {}) {
 }
 
 // ---------- PNG 내보내기 ----------
+// 내보낼 부분: 외관표(캐릭터·페어) / 아래 섹션 각각. 고른 부분만 남긴 복사본으로 내보냄 (화면·숨김 설정은 그대로)
+export function exportParts(project, layout) {
+  const parts = [];
+  if (layout.nodes.some((n) => n.kind !== 'deco' && n.region !== 'below')) parts.push({ id: 'sheet', label: '외관표 (캐릭터·페어)', short: '외관표' });
+  const seen = new Set();
+  for (const n of layout.nodes) {
+    if (n.role !== 'section' || seen.has(n.moduleId)) continue;
+    seen.add(n.moduleId);
+    const m = project.regions.below?.modules.find((x) => x.id === n.moduleId) || project.regions.pair?.modules.find((x) => x.id === n.moduleId);
+    if (!m) continue;
+    const t = String(m.data.title || '').trim();
+    const base = m.type === 'outfitDetail' ? '의상' : m.type === 'textSection' ? '서사' : '섹션';
+    parts.push({ id: m.id, label: t ? `${t}` : base, short: t || base });
+  }
+  return parts;
+}
+// sectionW: 지금 전체 외관표에서 아래 섹션의 폭 → 섹션만 따로 내보내도 같은 폭 (인원이 바뀌면 그때의 전체 폭을 따라감)
+export function sheetSectionWidth(layout) {
+  const ws = layout.nodes.filter((n) => n.role === 'section').map((n) => n.w);
+  return ws.length ? Math.max(...ws) : 0;
+}
+export function projectForParts(project, parts, sel, sectionW = 0) {
+  if (parts.every((pt) => sel[pt.id])) return project;
+  const p = JSON.parse(JSON.stringify(project));
+  if (sectionW > 0) p._sectionW = sectionW;
+  if (!sel.sheet) {
+    for (const k of charKeys(p)) p.regions[k].hidden = true;
+    for (const m of p.regions.pair?.modules || []) if (MODULE_TYPES[m.type]?.role !== 'section') m.enabled = false;
+  }
+  for (const pt of parts) {
+    if (pt.id === 'sheet' || sel[pt.id]) continue;
+    for (const k of ['below', 'pair']) { const m = p.regions[k]?.modules.find((x) => x.id === pt.id); if (m) m.enabled = false; }
+  }
+  return p;
+}
+
 export function openExportDialog(store, canvas) {
-  const L = canvas.layout;
-  const W = L.width, H = L.height;
+  const parts = exportParts(store.project, canvas.layout);
+  const sel = Object.fromEntries(parts.map((pt) => [pt.id, true]));
+  let W = canvas.layout.width, H = canvas.layout.height;
   const maxPx = maxCanvasPixels();
   const scales = [1, 1.5, 2, 3, 4];
   let scale = scales.filter((s) => W * H * s * s <= maxPx).includes(2) ? 2 : 1;
@@ -138,8 +182,20 @@ export function openExportDialog(store, canvas) {
   const info = h('div', { class: 'hint' });
   const opts = h('div');
   const status = h('div', { class: 'hint', style: { minHeight: '1.4em' } });
+  const chosen = () => parts.filter((pt) => sel[pt.id]);
+  const secW = sheetSectionWidth(canvas.layout);
+  const target = () => projectForParts(store.project, parts, sel, secW);
+  const resize = () => {
+    if (!chosen().length) return;
+    const L = chosen().length === parts.length ? canvas.layout : computeLayout(target());
+    W = L.width; H = L.height;
+    if (W * H * scale * scale > maxPx) scale = [...scales].reverse().find((s) => W * H * s * s <= maxPx) || 1;
+  };
   const draw = () => {
     opts.replaceChildren(
+      parts.length > 1 ? h('div', { class: 'flabel' }, '내보낼 부분') : null,
+      parts.length > 1 ? h('div', { class: 'part-list' }, parts.map((pt) => checkbox(pt.label, !!sel[pt.id], (v) => { sel[pt.id] = v; resize(); draw(); }))) : null,
+      parts.length > 1 ? h('div', { class: 'hint', style: { marginTop: '2px' } }, '고른 부분만 한 장으로 내보내요. 따로 내보내도 지금 전체 외관표와 같은 폭이에요. 화면의 숨기기 설정은 바뀌지 않아요. 예) 외관표 + 서사 한 장, 의상만 따로 한 장.') : null,
       h('div', { class: 'flabel' }, '해상도'),
       h('div', { class: 'res-grid' }, scales.map((s) => {
         const ok = W * H * s * s <= maxPx;
@@ -149,16 +205,21 @@ export function openExportDialog(store, canvas) {
       checkbox('투명 배경 (배경색·배경 이미지 제외)', transparent, (v) => { transparent = v; store.update((p) => { p.design.transparentExport = v; }, { label: 'input' }); }),
     );
     info.textContent = '선택 테두리·핸들·가이드 같은 편집 표시는 이미지에 들어가지 않습니다.';
+    go.disabled = !chosen().length;
+    status.textContent = chosen().length ? '' : '내보낼 부분을 하나 이상 골라 주세요.';
   };
-  draw();
   const go = h('button', { class: 'btn on', onclick: async () => {
+    if (!chosen().length) return;
     go.disabled = true;
     try {
-      const { blob, width, height } = await renderPNG(store.project, { scale, transparent, onProgress: (t) => { status.textContent = t + '…'; } });
+      const { blob, width, height } = await renderPNG(target(), { scale, transparent, onProgress: (t) => { status.textContent = t + '…'; } });
       status.textContent = `${width} × ${height}px · ${fmtSize(blob.size)}`;
-      if (await saveFile(safeName(store.project.name) + '.png', blob)) toast('PNG를 저장했습니다');
+      const all = chosen().length === parts.length;
+      const suffix = all ? '' : '_' + chosen().map((pt) => pt.short).join('+');
+      if (await saveFile(safeName(store.project.name + suffix) + '.png', blob)) toast('PNG를 저장했습니다');
     } catch (e) { console.error(e); status.textContent = e.message || '내보내지 못했습니다'; }
     go.disabled = false;
   } }, 'PNG 내보내기');
+  draw();
   modal('이미지 내보내기', h('div', {}, opts, info, status), { footer: [go] });
 }

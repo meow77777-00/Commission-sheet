@@ -23,7 +23,7 @@ export function mountToolbar(store, el, actions) {
     saveState,
     btn('template', '샘플', '샘플 외관표 불러오기', actions.loadSample),
     previewB,
-    btn('download', '이미지 내보내기', 'PNG로 내보내기', actions.exportImage, 'primary'),
+    (() => { const b = btn('download', '이미지 내보내기', 'PNG로 내보내기', actions.exportImage, 'primary export'); b.append(h('span', { class: 'lbl-s' }, 'PNG')); return b; })(),
   );
   const sync = () => {
     undoB.disabled = !store.past.length;

@@ -37,16 +37,25 @@ async function tx(store, mode, fn) {
 }
 const req2p = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
+// 클라우드 저장 연결: 브라우저 저장소에 쓰고 지울 때 클라우드에도 같은 변경을 전달 (persist.js가 설정)
+const mirror = {};
+export function setMirror(m) { Object.assign(mirror, m); }
+const putProjectLocal = (project) => tx('projects', 'readwrite', (s) => s.put({ id: project.id, name: project.name, updatedAt: project.updatedAt || Date.now(), project }));
+const putTemplateLocal = (t) => tx('templates', 'readwrite', (s) => s.put(t));
+
 export const db = {
   available: async () => { try { await open(); return true; } catch { return false; } },
+  // 클라우드에서 내려받은 내용을 다시 클라우드로 보내지 않고 브라우저에만 저장
+  local: { putProject: putProjectLocal, putTemplate: putTemplateLocal },
   // 프로젝트
-  putProject: (project) => tx('projects', 'readwrite', (s) => s.put({ id: project.id, name: project.name, updatedAt: project.updatedAt || Date.now(), project })),
+  putProject: async (project) => { await putProjectLocal(project); mirror.project?.(project); },
   getProject: async (id) => (await tx('projects', 'readonly', (s) => req2p(s.get(id))))?.project || null,
+  getProjectRecord: (id) => tx('projects', 'readonly', (s) => req2p(s.get(id))),
   listProjects: async () => {
     const all = await tx('projects', 'readonly', (s) => req2p(s.getAll()));
     return (all || []).map((r) => ({ id: r.id, name: r.name, updatedAt: r.updatedAt, project: r.project })).sort((a, b) => b.updatedAt - a.updatedAt);
   },
-  deleteProject: (id) => tx('projects', 'readwrite', (s) => s.delete(id)),
+  deleteProject: async (id) => { await tx('projects', 'readwrite', (s) => s.delete(id)); mirror.deleteProject?.(id); },
   // 이미지·폰트 파일
   // 사파리(특히 아이폰·아이패드 앱 안)는 IndexedDB에 Blob을 넣으면 실패하는 경우가 있어
   // 바이트 배열(ArrayBuffer)과 형식으로 나눠 저장한다.
@@ -65,9 +74,10 @@ export const db = {
   blobKeys: () => tx('blobs', 'readonly', (s) => req2p(s.getAllKeys())),
   deleteBlob: (id) => tx('blobs', 'readwrite', (s) => s.delete(id)),
   // 템플릿
-  putTemplate: (t) => tx('templates', 'readwrite', (s) => s.put(t)),
+  putTemplate: async (t) => { await putTemplateLocal(t); mirror.template?.(t); },
   listTemplates: async () => ((await tx('templates', 'readonly', (s) => req2p(s.getAll()))) || []).sort((a, b) => b.createdAt - a.createdAt),
-  deleteTemplate: (id) => tx('templates', 'readwrite', (s) => s.delete(id)),
+  deleteTemplate: async (id) => { await tx('templates', 'readwrite', (s) => s.delete(id)); mirror.deleteTemplate?.(id); },
+  getTemplate: (id) => tx('templates', 'readonly', (s) => req2p(s.get(id))),
   // 설정
   getMeta: (k) => tx('meta', 'readonly', (s) => req2p(s.get(k))),
   setMeta: (k, v) => tx('meta', 'readwrite', (s) => s.put(v, k)),

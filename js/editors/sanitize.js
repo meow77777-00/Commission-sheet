@@ -1,6 +1,6 @@
 // 리치 텍스트 HTML 정제 (허용 태그/스타일만 유지)
-const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL', 'SPAN', 'P', 'DIV', 'BR', 'UL', 'OL', 'LI', 'FONT', 'MARK']);
-const STYLE_KEYS = ['color', 'background-color', 'font-size', 'text-align', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line', 'margin-bottom', 'line-height'];
+const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL', 'SPAN', 'P', 'DIV', 'BR', 'UL', 'OL', 'LI', 'FONT', 'MARK', 'HR']);
+const STYLE_KEYS = ['color', 'background-color', 'font-size', 'text-align', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line', 'margin-bottom', 'line-height', 'margin-left'];
 const FONT_SIZE_MAP = { 1: '0.7em', 2: '0.85em', 3: '1em', 4: '1.2em', 5: '1.45em', 6: '1.8em', 7: '2.2em' };
 
 export function sanitizeHtml(html) {

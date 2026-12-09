@@ -56,6 +56,7 @@ export function openDetailEditor(store, regionKey, moduleId, sheetId) {
         h('div', { style: { flex: '1', minWidth: '160px' } }, textInput(sheet.caption, (v) => { sheet.caption = v; commit('cap'); }, { placeholder: `캡션 (비우면 '${sheetTitle({ ...sheet, caption: '' })}')` })),
       ),
       b.front ? h('div', { class: 'hint' }, '정면 도안입니다. 그림 왼쪽이 캐릭터의 오른쪽(R), 그림 오른쪽이 캐릭터의 왼쪽(L)입니다.') : null,
+      b.back ? h('div', { class: 'hint' }, '뒷모습 도안입니다. 그림 왼쪽이 캐릭터의 왼쪽(L), 그림 오른쪽이 캐릭터의 오른쪽(R)입니다.') : null,
     );
   }
 

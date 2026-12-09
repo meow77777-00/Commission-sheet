@@ -1,6 +1,6 @@
 // 오른쪽 패널: 선택 모듈의 배치·디자인 / 선택이 없으면 전체·영역 디자인
 import { h, toast } from '../util.js';
-import { MODULE_TYPES, emptyImage, defaultDesign, defaultRegionDesign } from '../core/schema.js';
+import { MODULE_TYPES, emptyImage, defaultDesign, defaultRegionDesign, regionKeys, charKeys, charName } from '../core/schema.js';
 import { FONT_LABELS, resolveStyle } from '../render/style.js';
 import { field, colorInput, rangeInput, selectInput, seg, checkbox, imageSlot } from './widgets.js';
 import { icon } from './icons.js';
@@ -57,9 +57,11 @@ export function mountRightPanel(store, el, canvas) {
 
   const globalPanel = () => {
     const P = store.project, D = P.design;
-    const tabs = h('div', { class: 'rp-tabs' }, [['all', '전체'], ['A', P.regions.A.name.slice(0, 6)], ['pair', '페어'], ['B', P.regions.B.name.slice(0, 6)]].map(([k, l]) =>
+    if (regionTab !== 'all' && !P.regions[regionTab]) regionTab = 'all';
+    const ck = charKeys(P);
+    const tabs = h('div', { class: 'rp-tabs' }, [['all', '전체'], ...ck.slice(0, 1).map((k) => [k, charName(P, k).slice(0, 6)]), ['pair', '페어'], ...ck.slice(1).map((k) => [k, charName(P, k).slice(0, 6)]), ...(P.regions.below ? [['below', '아래']] : [])].map(([k, l]) =>
       h('button', { class: regionTab === k ? 'on' : '', onclick: () => { regionTab = k; render(); } }, l)));
-    if (regionTab !== 'all') return [h('div', { class: 'rp-title' }, '영역 디자인', h('small', {}, regionTab === 'pair' ? '중앙 페어' : P.regions[regionTab].name)), tabs, ...regionPanel(regionTab)];
+    if (regionTab !== 'all') return [h('div', { class: 'rp-title' }, '영역 디자인', h('small', {}, regionTab === 'pair' ? '중앙 페어' : regionTab === 'below' ? '아래 섹션' : charName(P, regionTab))), tabs, ...regionPanel(regionTab)];
     return [
       h('div', { class: 'rp-title' }, '캔버스 디자인', h('small', {}, '선택 없음')), tabs,
       h('div', { class: 'psec' }, h('h4', {}, '배경'),
@@ -74,8 +76,7 @@ export function mountRightPanel(store, el, canvas) {
       ),
       h('div', { class: 'psec' }, h('h4', {}, '색상'),
         field('테마 색', colorInput(D.theme, (v) => g((d) => { d.theme = v; }, 'theme'))),
-        field('캐릭터 A 색', colorInput(P.regions.A.design.accent, (v) => store.update((p) => { p.regions.A.design.accent = v; }, { label: 'input', mergeKey: 'accA' }))),
-        field('캐릭터 B 색', colorInput(P.regions.B.design.accent, (v) => store.update((p) => { p.regions.B.design.accent = v; }, { label: 'input', mergeKey: 'accB' }))),
+        ...ck.map((k) => field(`${charName(P, k)} 색`, colorInput(P.regions[k].design.accent, (v) => store.update((p) => { p.regions[k].design.accent = v; }, { label: 'input', mergeKey: 'acc' + k })))),
         field('글자색', colorInput(D.textColor, (v) => g((d) => { d.textColor = v; }, 'text'))),
         field('카드 배경', colorInput(D.cardBg, (v) => g((d) => { d.cardBg = v; }, 'card'))),
         field('카드 불투명도', rangeInput(D.cardOpacity, { min: 0, max: 1, step: 0.05 }, (v) => g((d) => { d.cardOpacity = v; }, 'cardop'))),
@@ -98,6 +99,7 @@ export function mountRightPanel(store, el, canvas) {
         field('이미지 모서리', rangeInput(D.imageRadius, { min: 0, max: 80 }, (v) => g((d) => { d.imageRadius = v; }, 'irad'))),
         field('그림자', seg(D.shadow, [['none', '없음'], ['soft', '약하게'], ['strong', '강하게']], (v) => g((d) => { d.shadow = v; }))),
         field('두상 프레임', seg(D.headshotFrame, [['none', '없음'], ['card', '카드'], ['round', '둥글게'], ['circle', '원']], (v) => g((d) => { d.headshotFrame = v; }))),
+        checkbox('하이라이트 모서리 둥글게', D.highlightRound !== false, (v) => store.update((p) => { p.design.highlightRound = v; }, { label: 'struct' })),
         checkbox('글 칸에 배경·테두리 표시', D.cardless === false, (v) => store.update((p) => { p.design.cardless = !v; }, { label: 'struct' })),
         checkbox('구분선 표시', D.divider, (v) => g((d) => { d.divider = v; })),
         D.divider ? field('구분선 색 (비우면 테마 색)', colorInput(D.dividerColor, (v) => g((d) => { d.dividerColor = v; }, 'dc'), { allowEmpty: true })) : null,
@@ -122,7 +124,7 @@ export function mountRightPanel(store, el, canvas) {
           store.update((p) => {
             const keep = { bgImage: p.design.bgImage, font: p.design.font };
             p.design = { ...defaultDesign(), ...keep };
-            for (const k of ['A', 'pair', 'B']) {
+            for (const k of regionKeys(p)) {
               p.regions[k].design = { ...defaultRegionDesign(k), ...(p.regions[k].design?.accent ? { accent: p.regions[k].design.accent } : {}) };
               for (const m of p.regions[k].modules) {
                 const def = MODULE_TYPES[m.type];
@@ -162,7 +164,7 @@ export function mountRightPanel(store, el, canvas) {
     const isImage = ['fullbody', 'token', 'headshots', 'pairIllust'].includes(m.type) || (m.type === 'custom' && m.data.kind === 'image');
     const isFree = L.mode === 'free' && L.rect;
     const manual = isFree || Object.keys(L.offsets || {}).length > 0 || (L.scale || 1) !== 1 || !!L.width;
-    const out = [h('div', { class: 'rp-title' }, def.label, h('small', {}, region === 'pair' ? '페어' : P.regions[region].name))];
+    const out = [h('div', { class: 'rp-title' }, def.label, h('small', {}, region === 'pair' ? '페어' : region === 'below' ? '아래 섹션' : charName(P, region)))];
 
     // 배치
     const tb = (name, label, fn, on) => h('button', { class: 'btn' + (on ? ' on' : ''), onclick: fn }, icon(name), label);
@@ -205,8 +207,12 @@ export function mountRightPanel(store, el, canvas) {
         const colW = nodes[0]?.w || 600;
         sz.append(field('너비', h('div', {},
           checkbox('자동 (단 너비에 맞춤)', !L.width, (v) => setL((x) => { x.layout.width = v ? null : Math.round(colW * 0.8); })),
-          L.width ? rangeInput(L.width, { min: 200, max: 2000, step: 10 }, (v) => setL((x) => { x.layout.width = v; }, 'w')) : null)));
+          L.width ? rangeInput(L.width, { min: 120, max: 2400, step: 10 }, (v) => setL((x) => { x.layout.width = v; }, 'w')) : null)));
       }
+      sz.append(field('높이', h('div', {},
+        checkbox('자동 (내용에 맞춤)', !L.minH, (v) => setL((x) => { x.layout.minH = v ? 0 : Math.round((nodes[0]?.h || 200) + 60); })),
+        L.minH ? rangeInput(L.minH, { min: 40, max: 3000, step: 10 }, (v) => setL((x) => { x.layout.minH = v; }, 'mh')) : null)),
+        h('div', { class: 'hint' }, '캔버스에서 선택한 뒤 네 변·모서리 손잡이를 끌어도 너비·높이를 바꿀 수 있습니다. 높이는 내용보다 작아지지 않아 글자가 잘리지 않습니다.'));
     }
     out.push(sz);
 

@@ -64,11 +64,16 @@ export function iconBtn(name, title, onClick, cls = '') {
 export function imageSlot({ project, image, label = '이미지', onSet, onClear, onEdit = null, extra = null }) {
   const has = image && image.assetId && project.assets[image.assetId] && assetUrl(image.assetId);
   const lost = image && image.assetId && project.assets[image.assetId] && !assetUrl(image.assetId);
+  let busy = false;
   const upload = async (file) => {
-    if (!file) return;
-    if (!/^image\//.test(file.type)) { toast('이미지 파일만 올릴 수 있습니다'); return; }
-    try { const meta = await addBlob(file, file.name); onSet(meta); }
+    if (!file || busy) return;
+    if (file.type && !/^image\//.test(file.type)) { toast('이미지 파일만 올릴 수 있습니다'); return; }
+    busy = true;
+    el.classList.add('loading');
+    toast('사진 올리는 중…', 8000);
+    try { const meta = await addBlob(file, file.name); toast('사진을 올렸습니다', 1200); onSet(meta); }
     catch (e) { toast(e.message); }
+    finally { busy = false; el.classList.remove('loading'); }
   };
   const choose = async () => upload(await pickFile('image/*'));
   let el;

@@ -5,6 +5,7 @@
 import { h, toast, clamp } from '../util.js';
 import { modal, rangeInput } from '../ui/widgets.js';
 import { assetUrl, addBlob } from '../core/assets.js';
+import { regionKeys } from '../core/schema.js';
 
 const RATIOS = [['free', '자유'], ['orig', '원본'], ['1', '1:1'], ['0.8', '4:5'], ['0.75', '3:4'], ['0.6667', '2:3'], ['1.7778', '16:9']];
 
@@ -14,7 +15,7 @@ function loadImg(url) {
 
 // 모듈·노드에서 편집할 이미지 위치를 찾음
 export function imageTarget(project, moduleId, nodeId) {
-  for (const k of ['A', 'pair', 'B']) {
+  for (const k of regionKeys(project)) {
     const m = project.regions[k].modules.find((x) => x.id === moduleId);
     if (!m) continue;
     const find = (p) => p.regions[k].modules.find((x) => x.id === moduleId);

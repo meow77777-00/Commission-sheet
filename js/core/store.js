@@ -1,6 +1,7 @@
 // 프로젝트 상태 + 명령 + 실행취소/다시실행
 // 프로젝트는 JSON 직렬화 가능한 순수 데이터(이미지는 assetId로만 참조)이므로 스냅샷 기반 기록이 가볍다.
 import { deepClone } from '../util.js';
+import { regionKeys } from './schema.js';
 
 const MAX_HISTORY = 150;
 
@@ -71,7 +72,7 @@ export class Store {
   }
   // 헬퍼
   findModule(id, p = this.project) {
-    for (const key of ['A', 'pair', 'B']) {
+    for (const key of regionKeys(p)) {
       const m = p.regions[key].modules.find((x) => x.id === id);
       if (m) return { module: m, region: key };
     }

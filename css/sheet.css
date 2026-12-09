@@ -35,7 +35,7 @@
   padding: calc(var(--fs) * 0.95 * var(--pad)) calc(var(--fs) * 1.15 * var(--pad));
 }
 .sb > * + * { margin-top: 0.4em; }
-.sb-title { display: flex; width: fit-content; align-items: center; font-size: .8em; font-weight: 700; letter-spacing: .04em; color: var(--label); line-height: 1.2; padding: .3em .7em; background: #ffffff; border: 1px solid #d4d4d4; border-radius: .25em; }
+.sb-title { display: flex; width: fit-content; align-items: center; font-size: 1em; font-weight: 700; letter-spacing: -.02em; line-height: 1.3; padding: .12em .8em; border-radius: 999px; border: 0; color: color-mix(in srgb, var(--title-bg, var(--accent)) 60%, #222); background: color-mix(in srgb, var(--title-bg, var(--accent)) 18%, #fff); }
 .sb > .sb-title + * { margin-top: .7em; }
 .sb .rt + .sb-title, .sb .tags + .sb-title, .sb .calls + .sb-title { margin-top: 1em; }
 
@@ -69,6 +69,8 @@
 .side-B .palette.align-start .palette-row { direction: rtl; }
 .side-B .palette.align-start .palette-row > * { direction: ltr; }
 .palette.align-center .palette-row { justify-content: center; }
+/* 두상 위에 놓인 팔레트: 칸 폭에 꽉 맞춤 */
+.palette.fill .palette-row { grid-template-columns: repeat(var(--pcols), minmax(0, 1fr)); }
 .swatch { min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; gap: .2em; }
 .swatch .chip { width: 100%; aspect-ratio: 1; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
 .palette.shape-circle .chip { border-radius: 50%; }
@@ -79,18 +81,44 @@
 .sw-usage { font-size: .58em; opacity: .7; line-height: 1.2; }
 .sw-hex { font-size: .56em; opacity: .62; letter-spacing: .03em; font-variant-numeric: tabular-nums; }
 
+/* 표정: 팔레트처럼 둥근 네모 칸(더 크게). 칸 안에 사진/그림 */
+.expr { display: flex; flex-wrap: wrap; gap: .32em; }
+.expr .ex-cell { margin: 0; width: var(--ex); min-width: 0; display: flex; flex-direction: column; align-items: center; gap: .15em; }
+.expr .ex-box { width: 100%; aspect-ratio: 1; overflow: hidden; background: color-mix(in srgb, var(--accent) 7%, #fff); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); position: relative; }
+.expr .ex-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.expr.fit-contain .ex-box img { object-fit: contain; }
+.expr .ex-box img.ex-crop { inset: auto; max-width: none; object-fit: fill; }
+.expr.shape-round .ex-box { border-radius: 18%; }
+.expr.shape-circle .ex-box { border-radius: 50%; }
+.expr.shape-square .ex-box { border-radius: 0; }
+.ex-name { font-size: .66em; font-weight: 700; line-height: 1.25; text-align: center; }
+.sb.align-end .expr { justify-content: flex-end; }
+/* 대표 이미지 위에 놓인 표정: 칸 폭에 맞춘 격자 (열 수는 레이아웃 엔진이 정함) */
+.expr.fill { display: grid; grid-template-columns: repeat(var(--excols), minmax(0, var(--exmax))); justify-content: center; }
+.expr.fill .ex-cell { width: auto; }
+
 /* 상징물: 사진 중심, 촘촘하게 */
-.symbols { display: flex; flex-wrap: wrap; gap: .3em .4em; }
-.sym { margin: 0; width: max(var(--sym), 4.6em); display: flex; flex-direction: column; align-items: center; text-align: center; gap: .08em; }
+.symbols { display: flex; flex-wrap: wrap; gap: .3em .26em; }
+/* 칸 폭 = 사진 크기 (이름·설명이 있을 때만 글자가 읽히도록 최소 폭) */
+.sym { margin: 0; width: var(--sym); display: flex; flex-direction: column; align-items: center; text-align: center; gap: .08em; }
+.sym.has-text { width: max(var(--sym), 4.6em); }
 .sym-img { width: var(--sym); height: var(--sym); object-fit: contain; display: block; border-radius: .15em; }
+/* 사진 상징물: 1:1 칸 */
+.sym-box { width: var(--sym); height: var(--sym); flex: none; position: relative; overflow: hidden; }
+.sym-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.symbols.fit-contain .sym-box img { object-fit: contain; }
+.sym-box img.crop-img { inset: auto; max-width: none; object-fit: fill; }
+.symbols.shape-round .sym-box { border-radius: 16%; }
+.symbols.shape-circle .sym-box { border-radius: 50%; }
+.symbols.shape-square .sym-box { border-radius: 0; }
 .sym-emoji { width: var(--sym); height: var(--sym); font-size: calc(var(--sym) * .72); line-height: var(--sym); text-align: center; }
 .sym-text { min-height: var(--sym); display: grid; place-items: center; font-size: calc(var(--sym) * .32); font-weight: 800; color: var(--accent); }
 .sym-name { font-size: .72em; font-weight: 700; line-height: 1.2; }
 .sym-desc { font-size: .6em; opacity: .75; line-height: 1.25; }
 /* 관계성 */
 .calls { display: flex; flex-direction: column; gap: .3em; }
-.call { display: flex; gap: .8em; align-items: baseline; }
-.call-dir { flex: none; font-size: .74em; font-weight: 700; color: #8a8a8a; letter-spacing: .03em; }
+.call { display: flex; gap: .6em; align-items: center; flex-wrap: wrap; }
+.call-dir { flex: none; font-size: 1em; font-weight: 600; color: color-mix(in srgb, var(--accent) 55%, #333); background: color-mix(in srgb, var(--accent) 16%, #fff); padding: .12em .75em; border-radius: 999px; line-height: 1.3; }
 .call-val { font-weight: 600; }
 
 /* 페어 헤더 */
@@ -120,6 +148,8 @@
 .symbols.align-center, .palette.align-center { justify-content: center; }
 /* 프로필 한 줄 요약형 */
 .profile-inline .pf-name { font-size: 1.45em; font-weight: 700; line-height: 1.2; letter-spacing: -.035em; }
+/* 이름만 있는 프로필: 큰 글자가 줄 상자 아래로 2px쯤 넘쳐 잘리던 것 방지 (이름 뒤에 줄이 있으면 그대로) */
+.profile-inline > .pf-name:last-child { padding-bottom: .1em; }
 .profile-inline .pf-line { color: #555; }
 .profile-inline > .pf-name + .pf-line { margin-top: .2em; }
 .pf-sep { display: inline-block; margin: 0 .5em; color: #c4c4c4; font-weight: 400; }
@@ -130,11 +160,186 @@
 .profile-inline > .pf-orig + .pf-name { margin-top: .05em; }
 /* 중앙(페어) 글은 가운데 정렬 — 편집기에서 정렬을 직접 지정하면 그 값이 우선 */
 .sb.side-pair:not(.header) { text-align: center; }
+.sb.side-below:not(.header) { text-align: center; }
 .sb.side-pair .tags, .sb.side-pair .symbols { justify-content: center; }
+.sb.side-below .tags, .sb.side-below .symbols { justify-content: center; }
 .sb.side-pair .call { justify-content: center; }
+.sb.side-below .call { justify-content: center; }
 .sb.side-pair .sb-title { margin-left: auto; margin-right: auto; }
+.sb.side-below .sb-title { margin-left: auto; margin-right: auto; }
 .sb.side-pair .rt ul, .sb.side-pair .rt ol { text-align: left; display: inline-block; }
+.sb.side-below .rt ul, .sb.side-below .rt ol { text-align: left; display: inline-block; }
 /* 상단 줄 B: 오른쪽 끝 정렬 */
 .sb.align-end { text-align: right; }
 .sb.align-end .tags { justify-content: flex-end; }
 .sb.align-end .symbols { justify-content: flex-end; }
+
+.sb.align-end .sb-title { margin-left: auto; }
+/* 이름 앞 라벨 (A·B 등) */
+.pf-badge { display: inline-grid; place-items: center; width: 1.25em; height: 1.25em; border-radius: 50%; background: var(--badge, var(--accent)); color: #fff; font-size: .9em; font-weight: 800; margin-right: .35em; vertical-align: .08em; line-height: 1; letter-spacing: 0; }
+.sb.align-end .pf-badge { margin-right: .35em; }
+/* 라벨이 있을 때 원어 이름은 한글 이름 위(라벨 위로 가지 않게): 라벨 폭(1.125em+.35em, 이름 글자 1.45배 기준)만큼 앞을 비움.
+   왼쪽·가운데 정렬은 이름 위치와 정확히 맞고, 오른쪽 정렬은 영향 없음 */
+.profile-inline .pf-orig.after-badge { padding-left: calc(1.475em * 1.45 / .82); }
+/* 하이라이트 둥근 모서리 */
+.sb.hl-round .rt span[style*="background"], .sb.hl-round .rt mark { border-radius: .35em; padding: .02em .22em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.rt [style*="margin-left"] { }
+
+/* ===== 아래 섹션: 의상 디테일 · 문신 ===== */
+.sb.side-pair.sb-outfitDetail { text-align: left; }
+.sb.side-below.sb-outfitDetail { text-align: left; }
+.od-title { font-weight: 800; font-size: 1.4em; margin: 0 0 .6em; text-align: center; }
+.od-boards { display: flex; gap: 1.2em; align-items: flex-start; justify-content: center; }
+.od-boards.stack { flex-direction: column; align-items: stretch; gap: 1.2em; }
+.od-boards.stack > .od-board > .od-body { justify-content: center; }
+/* 줄 나눔(한 줄에 N개 · 한 줄 다 쓰기 · 다음 줄로): 줄마다 가운데, 줄 사이 간격은 보드 사이와 같게 */
+.od-rows { display: flex; flex-direction: column; gap: 1.2em; }
+.od-boards.full > .od-board { flex: 1 1 auto; }
+.od-boards.full > .od-board > .od-body { justify-content: center; }
+.od-board { flex: 0 1 auto; min-width: 0; background: rgba(0,0,0,.028); border-radius: .8em; padding: .9em 1em 1em; box-sizing: border-box; }
+.od-head { display: flex; align-items: center; gap: .55em; margin-bottom: .8em; flex-wrap: wrap; }
+.od-btitle { font-weight: 800; font-size: 1.3em; }
+.od-who { font-size: 1.08em; padding: .18em .75em; border-radius: 1em; background: color-mix(in srgb, var(--who) 16%, #fff); color: color-mix(in srgb, var(--who) 80%, #000); white-space: nowrap; }
+.od-who b { font-weight: 800; }
+.od-body { display: flex; gap: 1em; align-items: flex-start; }
+/* 보기 줄 폭 = 설정한 사진 높이 × 가로세로비 합 (자리가 모자라면 줄어듦) */
+.od-views { display: flex; flex-direction: column; align-items: center; gap: .6em; min-width: 0; }
+.od-vrow { display: flex; gap: .5em; align-items: flex-start; justify-content: center; max-width: 100%; }
+.od-view { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: .25em; }
+.od-picwrap { position: relative; }
+.od-pic { position: relative; overflow: hidden; border-radius: .35em; width: 100%; }
+.od-pic > img:not(.crop-img) { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.od-marks { position: absolute; inset: 0; pointer-events: none; }
+.od-box { position: absolute; border: .13em solid var(--odc); border-radius: .15em; box-sizing: border-box; }
+.od-num { display: inline-flex; align-items: center; justify-content: center; min-width: 1.4em; height: 1.4em; padding: 0 .28em; border-radius: 1em; background: var(--odc); color: #fff; font-size: .85em; font-weight: 800; line-height: 1; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.od-box > .od-num { position: absolute; left: -.75em; top: -.75em; }
+.od-pin { position: absolute; transform: translate(-50%, -50%); line-height: 0; }
+.od-pin > .od-num { box-shadow: 0 0 0 .16em #fff; }
+.od-vcap { margin: 0; text-align: center; min-width: 0; }
+.od-vlabel { text-align: center; font-size: .95em; font-weight: 700; opacity: .75; }
+/* 사진 설명: 작은 글씨, 최대 2줄 */
+.od-vdesc { font-size: .8em; line-height: 1.35; opacity: .7; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.od-cards { min-width: 0; flex: 0 0 auto; }
+.od-body.single .od-cards { flex: 0 1 auto; }
+.od-cards.list { display: flex; flex-direction: column; gap: .7em; }
+.od-cards.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6em; }
+.od-card { display: flex; gap: .65em; align-items: center; min-width: 0; }
+.od-cards.grid .od-card { flex-direction: column; align-items: stretch; gap: .35em; }
+.od-cards.grid .od-card.wide { grid-column: 1 / -1; }
+.od-thumbwrap { position: relative; flex: none; }
+.od-thumb { position: relative; overflow: hidden; border-radius: .4em; background: rgba(0,0,0,.05); }
+.od-cnum { position: absolute; left: -.5em; top: -.5em; }
+.od-cnum.solo { position: static; flex: none; }
+.od-ctext { min-width: 0; }
+.od-ctitle { font-weight: 800; font-size: 1.25em; line-height: 1.25; overflow-wrap: anywhere; }
+.od-cdesc { font-size: .95em; opacity: .75; line-height: 1.4; margin-top: .1em; overflow-wrap: anywhere; }
+.od-note { margin-top: .9em; font-size: 1.1em; }
+.od-note.top { margin: 0 0 .9em; }
+.od-col { display: flex; flex-direction: column; gap: .9em; flex: none; min-width: 0; }
+.od-col > .od-note { margin-top: 0; }
+.od-col > .od-views, .od-col > .od-cards { width: 100% !important; }
+/* 확대 카드: 줄 맞춤 (높이 맞춘 줄, 폭·높이는 렌더러가 em으로 계산) */
+.od-cards.rows { display: flex; flex-direction: column; gap: .7em; }
+.od-crow { display: flex; gap: .6em; align-items: flex-start; }
+.od-cards.rows .od-card { flex: none; display: flex; flex-direction: column; align-items: center; gap: .35em; min-width: 0; }
+.od-cards.rows .od-thumb { flex: none; }
+.od-cards.rows .od-ctext { align-self: stretch; text-align: center; }
+.od-cards.rows .od-cnum.solo { align-self: center; }
+.od-body.below { flex-direction: column; align-items: center; }
+.od-body.below .od-cards.list, .od-body.below .od-cards.grid { align-self: stretch; }
+.od-body.below .od-cards.grid { grid-template-columns: repeat(auto-fill, minmax(14em, 1fr)); }
+
+/* ===== 아래 섹션: 글 자료 (관계성 · 서사 · 요청) ===== */
+.sb.side-pair.sb-textSection { text-align: left; }
+.sb.side-below.sb-textSection { text-align: left; }
+.tx-stitle { font-weight: 800; font-size: 1.4em; margin: 0 0 .7em; text-align: center; }
+.tx-grid { font-size: calc(1em * var(--txs, 1)); display: flex; align-items: flex-start; gap: 2.6em; }
+.tx-col { flex: 1 1 0; min-width: 0; position: relative; display: flow-root; }
+/* 단 사이 구분선: 단 사이 여백 한가운데 (단 폭은 모두 같게) */
+.tx-grid.rule > .tx-col + .tx-col::before { content: ''; position: absolute; left: -1.3em; top: 0; bottom: 0; border-left: 1px solid rgba(0,0,0,.14); }
+.tx-blk { display: block; margin: 0 0 1.5em; }
+.tx-col > .tx-blk:last-child { margin-bottom: 0; }
+.tx-title { font-weight: 800; font-size: 1.25em; line-height: 1.3; margin: 0 0 .45em; }
+.tx-body { line-height: 1.65; overflow-wrap: anywhere; }
+.tx-imgs { display: flex; gap: .5em; align-items: flex-start; margin: 0 auto .9em; }
+.tx-imgs.bottom { margin: .9em auto 0; }
+.tx-fig { margin: 0; min-width: 0; }
+.tx-pic { position: relative; overflow: hidden; border-radius: .45em; width: 100%; }
+.tx-pic > img:not(.crop-img) { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* 한 줄 전체 칸 (단 묶음 사이에 끼어듦) */
+.tx-span { font-size: calc(1em * var(--txs, 1)); display: flow-root; }
+.tx-span > .tx-blk { margin: 0; }
+.tx-grid + .tx-span, .tx-span + .tx-grid, .tx-span + .tx-span, .tx-grid + .tx-grid { margin-top: 1.5em; }
+/* 관계 요약: [A 두상] ── 관계 이름 ── [B 두상], 위·아래로 서로를 향한 한 줄 */
+.tx-rel .tx-title { text-align: center; }
+.rl-row { display: grid; grid-template-columns: min(var(--rh, 220px), 30%) minmax(6em, auto) min(var(--rh, 220px), 30%); justify-content: center; align-items: center; column-gap: 1em; row-gap: .45em; }
+.rl-side { width: 100%; }
+.rl-pic { position: relative; overflow: hidden; width: 100%; aspect-ratio: 1; border-radius: 22%; background: color-mix(in srgb, var(--acc) 14%, transparent); }
+.tx-rel.shape-circle .rl-pic { border-radius: 50%; }
+.tx-rel.shape-square .rl-pic { border-radius: .2em; }
+.rl-info { align-self: start; text-align: center; display: flex; flex-direction: column; align-items: center; gap: .2em; min-width: 0; }
+.rl-info.solo { align-self: center; }
+.rl-name { font-weight: 800; text-align: center; line-height: 1.25; color: color-mix(in srgb, var(--acc) 70%, #000); overflow-wrap: anywhere; }
+.rl-desc { font-size: .8em; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; color: color-mix(in srgb, var(--text, #333) 78%, transparent); }
+.rl-mid { max-width: 20em; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: .55em; text-align: center; }
+.rl-line { line-height: 1.4; overflow-wrap: anywhere; }
+.rl-dir { font-size: .78em; font-weight: 700; color: color-mix(in srgb, var(--acc) 72%, #000); letter-spacing: 0; }
+.rl-say { font-weight: 600; }
+.rl-axis { display: flex; align-items: center; gap: .55em; }
+.rl-ar { flex: 1 1 0; min-width: 2.4em; height: 0; border-top: 2px solid color-mix(in srgb, var(--acc) 70%, transparent); position: relative; }
+.rl-ar::before { content: ''; position: absolute; top: calc(-1px - .275em); width: .55em; height: .55em; box-sizing: border-box; border: 0 solid color-mix(in srgb, var(--acc) 70%, transparent); transform: rotate(45deg); }
+.rl-ar.l::before { left: .1em; border-width: 0 0 2px 2px; }
+.rl-ar.r::before { right: .1em; border-width: 2px 2px 0 0; }
+.rl-rel { flex: none; max-width: 70%; font-weight: 800; font-size: 1.12em; line-height: 1.3; padding: .3em .9em; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: color-mix(in srgb, var(--accent) 75%, #000); overflow-wrap: anywhere; }
+.rl-tags, .mb-kw { justify-content: center; margin-top: .8em; }
+/* 프로필 카드: 연한 바탕의 둥근 카드 안에 사진 + 자유 글. 가로형 = 사진 왼쪽, 세로형 = 사진 위 */
+.tx-card { --acc: var(--accent); display: flex; gap: 1.1em; padding: 1.05em; border-radius: 1em;
+  background: color-mix(in srgb, var(--acc) 7%, var(--card-bg, #fff)); }
+.tx-card.h { flex-direction: row; align-items: flex-start; }
+.tx-card.v { flex-direction: column; align-items: center; }
+.pc-pic { position: relative; overflow: hidden; flex: 0 0 auto; border-radius: .75em; background: color-mix(in srgb, var(--acc) 14%, transparent); }
+.tx-card.h .pc-pic { flex-grow: 0; flex-shrink: 0; }
+.pc-pic > img:not(.crop-img) { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pc-text { flex: 1 1 0; min-width: 0; align-self: stretch; }
+.tx-card.v .pc-text { width: 100%; }
+.pc-name { font-weight: 800; font-size: 1.15em; line-height: 1.3; margin-bottom: .35em; color: color-mix(in srgb, var(--acc) 72%, #000); overflow-wrap: anywhere; }
+.pc-text > .tx-body:first-child { margin-top: 0; }
+/* 프로필 카드 묶음: --pcn 장씩 한 줄, 같은 줄은 높이 맞춤, 덜 찬 마지막 줄은 가운데 */
+.pc-group { display: flex; flex-wrap: wrap; justify-content: center; gap: 1em; }
+.pc-group > .tx-card { flex: 0 0 calc((100% - (var(--pcn, 2) - 1) * 1em) / var(--pcn, 2)); min-width: 0; box-sizing: border-box; }
+/* 카드가 너무 커지지 않게: 묶음 폭 = 한 줄 장수 × 카드 최대 폭 → 넓은 칸에 몇 장 안 되면 카드 크기로 가운데에 모이고, 한 줄 장수는 그대로 */
+.pc-group { --cmax: 22em; max-width: calc(var(--pcn, 2) * var(--cmax) + (var(--pcn, 2) - 1) * 1em); margin: 0 auto; }
+.pc-group.pc-h { --cmax: 44em; }
+/* 관계도: 인원수만큼 동그라미(사진·이름·소개)를 도형 모양으로, 사이에 방향별 화살표 + 관계 글 */
+.rm-canvas { position: relative; margin: 0 auto; }
+.rm-svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.rm-node { position: absolute; display: flex; flex-direction: column; align-items: center; gap: .3em; text-align: center; }
+.rm-pic { position: relative; overflow: hidden; flex: none; border-radius: 50%; background: color-mix(in srgb, var(--acc) 16%, transparent); box-shadow: 0 0 0 .12em color-mix(in srgb, var(--acc) 45%, transparent); }
+.tx-relmap.shape-round .rm-pic { border-radius: 22%; }
+.tx-relmap.shape-square .rm-pic { border-radius: .2em; }
+.rm-info { display: flex; flex-direction: column; align-items: center; gap: .15em; width: 100%; }
+.rm-name { font-weight: 800; line-height: 1.25; color: color-mix(in srgb, var(--acc) 72%, #000); overflow-wrap: anywhere; }
+.rm-desc { font-size: .82em; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; color: color-mix(in srgb, var(--text, #333) 80%, transparent); }
+.rm-lab { position: absolute; font-size: .86em; line-height: 1.4; text-align: center; overflow-wrap: anywhere; white-space: pre-line; font-weight: 600; color: color-mix(in srgb, var(--acc) 55%, #222); }
+.tx-relmap > .tx-title { text-align: center; }
+/* 키 비교: 같은 바닥선(아래 테두리) 위에 키 비례 실루엣, 위에 cm, 아래 이름, 가장 큰 사람 머리에 점선 */
+.tx-heights > .tx-title { text-align: center; }
+.ht-stage { position: relative; width: max-content; max-width: 100%; margin: 0 auto; border-bottom: .1em solid color-mix(in srgb, var(--text, #333) 28%, transparent); }
+/* 칸 높이를 맞추고 cm는 맨 위 한 줄(점선 위), 그림은 바닥에 → 점선이 cm 글자를 지나가지 않음 */
+.ht-row { display: flex; align-items: stretch; gap: var(--htgap, 1.2em); }
+.ht-col { display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+.ht-cm { font-weight: 800; font-size: .95em; line-height: 1.2; margin-bottom: .45em; white-space: nowrap; color: color-mix(in srgb, var(--acc) 55%, #222); }
+.ht-fig { display: block; }
+.ht-sep { display: flex; align-items: flex-end; justify-content: center; flex: none; font-size: 1.7em; font-weight: 700; line-height: 1; color: color-mix(in srgb, var(--text, #333) 45%, transparent); }
+.ht-line { position: absolute; left: -.6em; right: -.6em; height: 0; border-top: .1em dashed color-mix(in srgb, var(--text, #333) 45%, transparent); pointer-events: none; }
+.ht-line.sub { border-top-color: color-mix(in srgb, var(--text, #333) 28%, transparent); }
+.ht-names { display: flex; gap: var(--htgap, 1.2em); width: max-content; max-width: 100%; margin: .45em auto 0; }
+.ht-name { text-align: center; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; color: color-mix(in srgb, var(--acc) 70%, #000); }
+/* 무드보드: 줄마다 같은 높이, 꽉 찬 줄은 폭 전체, 마지막 덜 찬 줄은 가운데 */
+.mb-grid { display: flex; flex-direction: column; gap: .35em; }
+.mb-row { display: flex; gap: .35em; width: 100%; margin: 0 auto; }
+.mb-fig { margin: 0; min-width: 0; }
+.mb-grid .tx-pic { border-radius: .3em; }
+.mb-kw:first-child, .tx-title + .mb-kw { margin: 0 0 .8em; }
+.mb-note { margin-top: .8em; text-align: center; }
+.rt hr { border: 0; border-top: 1px solid currentColor; opacity: .3; margin: .9em 0; }

@@ -3,7 +3,7 @@ import { h } from '../util.js';
 import { computeLayout } from '../layout/engine.js';
 import { renderSheet } from '../render/sheet.js';
 import { MODULE_TYPES } from '../core/schema.js';
-import { moveNode, resizeNode, rotateNode } from '../core/commands.js';
+import { moveNode, resizeNode, rotateNode, moveSection } from '../core/commands.js';
 import { icon } from './icons.js';
 
 const SNAP_PX = 7; // 화면 픽셀 기준 스냅 거리
@@ -121,7 +121,7 @@ export function mountCanvas(store, { viewport, stage, host, zoomBar }) {
       else if (node?.manual) tag.push('위치 조정됨');
       box.append(h('div', { class: 'sel-label' }, locked ? icon('lock') : null, tag.join(' · '), tmpRect ? ` ${Math.round(tmpRect.w)}×${Math.round(tmpRect.h)}` : ''));
       if (node && !locked) {
-        for (const c of ['nw', 'ne', 'sw', 'se']) {
+        for (const c of node.kind === 'block' ? ['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'] : ['nw', 'ne', 'sw', 'se']) {
           box.append(h('div', { class: 'handle h-' + c, dataset: { handle: c } }));
         }
         if (node.free) box.append(h('div', { class: 'handle h-rot', dataset: { handle: 'rot' }, title: '회전' }));
@@ -243,19 +243,24 @@ export function mountCanvas(store, { viewport, stage, host, zoomBar }) {
         let x = n.x + px - drag.start[0], y = n.y + py - drag.start[1];
         let guides = [];
         if (!e.altKey) ({ x, y, guides } = snap(n, x, y, n.w, n.h));
+        if (n.role === 'section') { x = n.x; guides = []; } // 아래 섹션은 위아래로만 (놓으면 순서가 바뀜)
         drag.dx = x - n.x; drag.dy = y - n.y;
         for (const el of nodeEls(n.id)) el.style.translate = `${drag.dx}px ${drag.dy}px`;
         drawOverlay(null, { x, y, w: n.w, h: n.h, rot: n.rot || 0 }, guides);
       } else if (drag.type === 'resize') {
         const r = drag.rect, c = drag.corner;
-        const dx = px - drag.start[0];
-        let w = c.includes('e') ? r.w + dx : r.w - dx;
-        w = Math.max(40, w);
+        const dx = px - drag.start[0], dy = py - drag.start[1];
         const keepAspect = n.kind !== 'block';
-        const hgt = keepAspect ? w * (r.h / r.w) : r.h;
+        let w = r.w, hgt = r.h;
+        if (c.includes('e')) w = r.w + dx; else if (c.includes('w')) w = r.w - dx;
+        w = Math.max(40, w);
+        if (keepAspect) hgt = w * (r.h / r.w);
+        else if (c.includes('s')) hgt = r.h + dy;
+        else if (c.includes('n')) hgt = r.h - dy;
+        hgt = Math.max(20, hgt);
         const x = c.includes('w') ? r.x + r.w - w : r.x;
-        const y = c.includes('n') && keepAspect ? r.y + r.h - hgt : r.y;
-        drag.newW = w;
+        const y = c.includes('n') ? r.y + r.h - hgt : r.y;
+        drag.newW = w; drag.newH = keepAspect ? null : hgt;
         drawOverlay(null, { x, y, w, h: hgt, rot: r.rot });
       } else if (drag.type === 'rotate') {
         const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
@@ -292,11 +297,16 @@ export function mountCanvas(store, { viewport, stage, host, zoomBar }) {
       return;
     }
     if (d && d.type === 'move') {
+      // 아래 섹션은 끌면 순서만 바뀜 (다른 섹션과 겹치지 않게)
+      if (d.node.role === 'section') {
+        if (!moveSection(store, layout, d.node, Math.round(d.dy || 0))) { for (const el of nodeEls(d.node.id)) el.style.translate = ''; drawOverlay(); }
+        downInfo = null; pan = null; return;
+      }
       moveNode(store, layout, d.node, Math.round(d.dx || 0), Math.round(d.dy || 0));
       downInfo = null; pan = null;
       return;
     }
-    if (d && d.type === 'resize') { if (d.newW) resizeNode(store, layout, d.node, d.newW, d.corner); else drawOverlay(); downInfo = null; return; }
+    if (d && d.type === 'resize') { if (d.newW) resizeNode(store, layout, d.node, d.newW, d.corner, d.newH); else drawOverlay(); downInfo = null; return; }
     if (d && d.type === 'rotate') { if (d.deg != null) rotateNode(store, d.node, d.deg); downInfo = null; return; }
     if (downInfo && Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) < 5 && !document.body.classList.contains('preview')) {
       const t = downInfo.target;

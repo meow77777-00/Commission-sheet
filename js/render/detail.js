@@ -65,15 +65,27 @@ export const DETAIL_BASES = {
   },
   neck: {
     label: '목', front: true,
-    svg: `<path d="M330 80 Q 500 230 670 80" fill="none" ${THIN}/>
-      <path d="M402 150 L 396 410 Q 320 468 130 500 M598 150 L 604 410 Q 680 468 870 500" fill="none" ${LINE}/>
-      <path d="M300 540 Q 390 560 462 540 M538 540 Q 610 560 700 540" fill="none" ${THIN}/>
-      <path d="M130 500 L 122 930 M870 500 L 878 930" fill="none" stroke="#d4d4d4" stroke-width="4.5" stroke-dasharray="14 12"/>`,
-    marks: () => sideMark(190, 380, 'R') + sideMark(810, 380, 'L'),
+    // 턱 아래 둥근 얼굴선, 곧게 내려오는 목, 완만한 어깨선, 짧은 쇄골
+    svg: `<g transform="translate(0 200)">
+      <path d="M262 -200 C 262 -30 360 62 500 64 C 640 62 738 -30 738 -200" ${FILL} ${LINE}/>
+      <path d="M400 52 L 401 300 C 402 360 372 382 300 408 C 210 440 120 462 92 512" fill="none" ${LINE}/>
+      <path d="M600 52 L 599 300 C 598 360 628 382 700 408 C 790 440 880 462 908 512" fill="none" ${LINE}/>
+      <path d="M300 488 C 370 494 420 500 452 516 M548 516 C 580 500 630 494 700 488" fill="none" ${THIN}/>
+    </g>`,
+    marks: () => sideMark(150, 610, 'R') + sideMark(850, 610, 'L'),
+  },
+  neckBack: {
+    label: '목 뒤', back: true,
+    // 뒤통수 아래선에서 이어지는 목, 어깨선 (쇄골 없음)
+    svg: `<g transform="translate(0 200)">
+      <path d="M232 -200 C 250 -40 318 34 396 80 L 400 300 C 401 360 372 382 300 408 C 210 440 120 462 92 512" fill="none" ${LINE}/>
+      <path d="M768 -200 C 750 -40 682 34 604 80 L 600 300 C 599 360 628 382 700 408 C 790 440 880 462 908 512" fill="none" ${LINE}/>
+    </g>`,
+    marks: () => sideMark(150, 610, 'L') + sideMark(850, 610, 'R'),
   },
   upload: { label: '사용자 이미지' },
 };
-export const BASE_ORDER = ['faceFront', 'faceSide', 'earL', 'earR', 'handBack', 'handPalm', 'eye', 'neck', 'upload'];
+export const BASE_ORDER = ['faceFront', 'faceSide', 'earL', 'earR', 'handBack', 'handPalm', 'eye', 'neck', 'neckBack', 'upload'];
 
 // 도안이 캐릭터의 어느 쪽인지 (좌우 구분)
 export function sheetSide(sheet) {
@@ -90,7 +102,7 @@ export function sheetTitle(sheet) {
   const b = DETAIL_BASES[sheet.base];
   const s = sheetSide(sheet);
   if (sheet.base === 'faceSide') return `${SIDE_KO[s]} 옆얼굴`;
-  if (b?.front) return b.label;
+  if (b?.front || b?.back) return b.label;
   return (s ? SIDE_KO[s] + ' ' : '') + (b?.label || '');
 }
 

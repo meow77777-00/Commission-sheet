@@ -17,15 +17,36 @@ export function loadImageSize(url) {
   });
 }
 
-// 파일/Blob을 등록하고 { id, meta } 반환
+const MAX_SIDE = 2400; // 이보다 큰 사진은 줄여서 보관 (외관표·4배 내보내기에도 충분한 크기)
+
+// 너무 큰 사진(폰 카메라 원본 등)은 줄여서 업로드·저장·표시를 빠르게. 투명 PNG는 PNG로 유지
+async function shrinkIfLarge(blob, url, size) {
+  if (Math.max(size.w, size.h) <= MAX_SIDE) return null;
+  const k = MAX_SIDE / Math.max(size.w, size.h);
+  const w = Math.round(size.w * k), hh = Math.round(size.h * k);
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+  const c = document.createElement('canvas'); c.width = w; c.height = hh;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, w, hh);
+  const png = /png|gif|webp/i.test(blob.type);
+  const out = await new Promise((res) => c.toBlob(res, png ? 'image/png' : 'image/jpeg', 0.92));
+  return out ? { blob: out, w, h: hh } : null;
+}
+
+// 파일/Blob을 등록하고 메타데이터 반환 (저장소 보관은 뒤에서 따로 진행 → 화면에는 바로 반영)
 export async function addBlob(blob, name = '') {
   const id = uid('img');
-  const url = URL.createObjectURL(blob);
+  let url = URL.createObjectURL(blob);
   let size;
-  try { size = await loadImageSize(url); } catch (e) { URL.revokeObjectURL(url); throw new Error('이미지를 읽을 수 없습니다'); }
+  try { size = await loadImageSize(url); } catch (e) { URL.revokeObjectURL(url); throw new Error('이미지를 읽을 수 없습니다 (지원하지 않는 형식일 수 있습니다)'); }
+  try {
+    const small = await shrinkIfLarge(blob, url, size);
+    if (small) { URL.revokeObjectURL(url); blob = small.blob; url = URL.createObjectURL(blob); size = { w: small.w, h: small.h }; }
+  } catch { /* 줄이기 실패 시 원본 사용 */ }
   blobs.set(id, { blob, url });
   const meta = { id, mime: blob.type || 'image/png', w: size.w, h: size.h, name, trim: await computeTrim(url, size) };
-  if (hooks.onAdd) await hooks.onAdd(id, blob, meta);
+  if (hooks.onAdd) Promise.resolve(hooks.onAdd(id, blob, meta)).catch(() => {});
   return meta;
 }
 
@@ -39,13 +60,19 @@ export const assetBlob = (id) => blobs.get(id)?.blob || null;
 export const hasAsset = (id) => blobs.has(id);
 export const allAssetIds = () => [...blobs.keys()];
 
+// 파일 선택: 입력 요소를 문서에 붙여 둔 채로 열어야 아이폰·아이패드에서 선택 결과가 빠짐없이 전달됨
 export function pickFile(accept = 'image/*', multiple = false) {
   return new Promise((resolve) => {
     const inp = document.createElement('input');
     inp.type = 'file';
     inp.accept = accept;
     inp.multiple = multiple;
-    inp.onchange = () => resolve(multiple ? [...inp.files] : inp.files[0] || null);
+    inp.style.cssText = 'position:fixed;left:-1000px;top:0;width:1px;height:1px;opacity:0;';
+    document.body.append(inp);
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; resolve(v); setTimeout(() => inp.remove(), 1000); };
+    inp.addEventListener('change', () => finish(multiple ? [...inp.files] : inp.files[0] || null));
+    inp.addEventListener('cancel', () => finish(multiple ? [] : null));
     inp.click();
   });
 }

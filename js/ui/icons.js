@@ -9,6 +9,8 @@ export const ICONS = {
   eyeOff: s('<path d="M17.9 17.9A10 10 0 0 1 12 19c-6.5 0-10-7-10-7a18 18 0 0 1 4.1-4.9M9.9 5.2A9 9 0 0 1 12 5c6.5 0 10 7 10 7a18 18 0 0 1-2.2 3.2M1 1l22 22"/>'),
   image: s('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>'),
   up: s('<path d="m18 15-6-6-6 6"/>'),
+  left: s('<path d="m15 18-6-6 6-6"/>'),
+  right: s('<path d="m9 18 6-6-6-6"/>'),
   down: s('<path d="m6 9 6 6 6-6"/>'),
   trash: s('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>'),
   copy: s('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),

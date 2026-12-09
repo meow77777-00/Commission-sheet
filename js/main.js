@@ -58,10 +58,20 @@ const actions = {
 };
 
 const toolbar = mountToolbar(store, document.getElementById('toolbar'), actions);
-const persist = createPersistence(store, { onStatus: (s) => {
-  const t = s.state === 'saving' ? '저장 중…' : s.state === 'saved' ? `자동 저장됨 ${new Date(s.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}` : s.state === 'off' ? '자동 저장 꺼짐' : s.message || '';
-  toolbar.setSaveState(t, s.state);
-} });
+const CLOUD_TEXT = { connecting: '클라우드 연결 중', syncing: '클라우드 동기화 중…', ok: '클라우드 ✓', error: '클라우드 저장 실패', full: '클라우드 공간 부족' };
+const persist = createPersistence(store, {
+  onStatus: (s) => {
+    let t = s.state === 'saving' ? '저장 중…' : s.state === 'saved' ? `자동 저장됨 ${new Date(s.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}` : s.state === 'off' ? '자동 저장 꺼짐' : s.message || '';
+    const c = CLOUD_TEXT[s.cloud];
+    if (c) t = t ? `${t} · ${c}` : c;
+    toolbar.setSaveState(t, s.cloud === 'error' || s.cloud === 'full' ? 'error' : s.state);
+  },
+  onCloudOpen: (p) => {
+    store.setUI({ tab: 'A', selection: null });
+    canvas.view.fit = true; canvas.relayout();
+    toast(`클라우드에 저장된 ‘${p.name}’을 불러왔습니다`);
+  },
+});
 mountLeftPanel(store, document.getElementById('left-panel'));
 const canvas = mountCanvas(store, {
   viewport: document.getElementById('viewport'),

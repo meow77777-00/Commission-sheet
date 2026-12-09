@@ -6,6 +6,20 @@ export const SCHEMA_VERSION = 1;
 export const emptyImage = () => ({ assetId: null, crop: null, frame: 'none', radius: null, border: null });
 const hasImg = (im) => !!(im && im.assetId);
 
+// 글 자료 섹션의 칸 하나가 외관표에 나올 내용이 있는지 (칸 종류: text 글 칸 / rel 관계 요약 / mood 무드보드)
+const tagsHave = (tags) => (tags || []).some((t) => String(t.text || '').trim());
+export function txBlockHasContent(b) {
+  if (!b || b.hidden) return false;
+  const title = !!String(b.title || '').trim();
+  if (b.kind === 'rel') return title || !!String(b.relName || '').trim() || !!String(b.lineAB || '').trim() || !!String(b.lineBA || '').trim() || !!String(b.descA || '').trim() || !!String(b.descB || '').trim() || tagsHave(b.tags);
+  if (b.kind === 'heights') return true; // 키는 프로필에서 자동 (키가 하나도 없으면 그리는 쪽에서 뺌)
+  if (b.kind === 'relmap') return true; // 동그라미는 외관표 캐릭터에서 자동 (캐릭터가 없으면 그리는 쪽에서 뺌)
+  if (b.kind === 'cards') return title || (b.cards || []).some((c) => !c.hidden && (!!String(c.title || '').trim() || !richEmpty(c.html) || (c.src === 'own' || !c.src ? !!c.own?.assetId : c.src !== 'none')));
+  if (b.kind === 'card') return title || !richEmpty(b.html) || (b.src === 'own' || !b.src ? !!b.own?.assetId : b.src !== 'none');
+  if (b.kind === 'mood') return title || (b.images || []).some((im) => im.assetId) || tagsHave(b.keywords) || !richEmpty(b.html);
+  return title || !richEmpty(b.html) || (b.images || []).some((im) => im.assetId);
+}
+
 // role: 'hero-candidate' | 'support-stack' | 'details' | 'info' | 'center-*'
 export const MODULE_TYPES = {
   profile: {
@@ -59,6 +73,13 @@ export const MODULE_TYPES = {
     create: () => ({ title: '컬러', showTitle: false, colors: [], shape: 'round', showHex: false, showName: false, swatch: 56 }),
     hasContent: (d) => d.colors.length > 0,
   },
+  // 표정: 둥근 네모 칸에 사진을 올리거나 직접 그림. 상단 줄에서 대표 이미지(전신) 바로 위에 놓임
+  expressions: {
+    label: '표정', regions: ['A', 'B'], multiple: false, role: 'info', order: 45, placement: 'top',
+    defaultStyle: { cardless: true },
+    create: () => ({ title: '표정', showTitle: false, items: [], size: 120, shape: 'round', fit: 'cover', showName: false, cellBg: null }),
+    hasContent: (d) => d.items.some((it) => it.assetId),
+  },
   callout: {
     label: '강조 박스', regions: ['A', 'B', 'pair'], multiple: true, role: 'info', order: 40,
     create: () => ({ title: '주의사항', html: '', icon: '!', showIcon: true, bg: null, border: null, color: null }),
@@ -66,7 +87,7 @@ export const MODULE_TYPES = {
   },
   symbols: {
     label: '상징물', regions: ['A', 'B'], multiple: false, role: 'info', order: 60,
-    create: () => ({ title: '상징', showTitle: false, items: [], size: 130, align: 'start' }),
+    create: () => ({ title: '상징', showTitle: false, items: [], size: 130, align: 'start', shape: 'round', fit: 'cover', cellBg: null }),
     hasContent: (d) => d.items.length > 0,
   },
   pairInfo: {
@@ -86,8 +107,23 @@ export const MODULE_TYPES = {
   },
   pairSymbols: {
     label: '페어 상징물', regions: ['pair'], multiple: false, role: 'center-info', order: 3,
-    create: () => ({ title: '페어 상징', showTitle: false, items: [], size: 130, align: 'center' }),
+    create: () => ({ title: '페어 상징', showTitle: false, items: [], size: 130, align: 'center', shape: 'round', fit: 'cover', cellBg: null }),
     hasContent: (d) => d.items.length > 0,
+  },
+  // 아래 섹션: 외관표 전체 아래에 전체 폭으로 붙는 칸 (필요할 때만 켜서 씀)
+  // 의상 디테일·문신: 보드(의상 한 벌·문신 한 부위)마다 앞·옆·뒤 사진 + 번호 표시(네모/핀) + 확대 카드 + 메모
+  outfitDetail: {
+    label: '의상 자료 · 디테일 (아래 섹션)', regions: ['below'], multiple: true, role: 'section', order: 90,
+    defaultStyle: { cardless: true },
+    create: () => ({ title: '의상 자료', showTitle: true, markColor: '#e24b4a', boardLayout: 'row', boards: [] }),
+    hasContent: (d) => d.boards.some((b) => !b.hidden && (b.views.some((v) => v.assetId) || b.marks.length || (b.title || '').trim())),
+  },
+  // 아래 섹션: 글 자료 (관계성·서사·요청 등 자유롭게 쓰는 칸들을 1~3단으로)
+  textSection: {
+    label: '글 자료 · 관계성 (아래 섹션)', regions: ['below'], multiple: true, role: 'section', order: 91,
+    defaultStyle: { cardless: true },
+    create: () => ({ title: '관계성 · 서사', showTitle: true, cols: 2, colMode: 'auto', divider: true, fontScale: 1, blocks: [] }),
+    hasContent: (d) => d.blocks.some(txBlockHasContent),
   },
   custom: {
     label: '커스텀 요소', regions: ['A', 'B', 'pair'], multiple: true, role: 'info', order: 70,
@@ -149,6 +185,32 @@ export const defaultDesign = () => ({
   headshotFrame: 'card',
 });
 
+// ---------- 캐릭터 목록 (n인) ----------
+// project.chars = 캐릭터 영역 키 순서 (기본 ['A','B'], 추가하면 새 키). 'pair' = 페어 정보(1·2번 사이), 'below' = 아래 섹션(독립)
+export const MAX_CHARS = 6;
+export const charKeys = (p) => ((p.chars && p.chars.length ? p.chars : ['A', 'B']).filter((k) => p.regions?.[k]));
+export const isCharKey = (p, k) => charKeys(p).includes(k);
+export const regionKeys = (p) => [...charKeys(p), 'pair', ...(p.regions?.below ? ['below'] : [])];
+export const visibleChars = (p) => charKeys(p).filter((k) => !p.regions[k].hidden);
+export const CHAR_COLORS = ['#7f9cc4', '#d08c9c', '#8fb59a', '#c9a66b', '#a58cc4', '#7fb5bd'];
+// 캐릭터 이름: 프로필 '이름' → 영역 이름
+export function charName(p, k) {
+  const r = p.regions?.[k];
+  if (!r) return k;
+  const m = r.modules.find((x) => x.type === 'profile');
+  const f = m?.data.fields.find((x) => x.label.trim() === '이름' && x.value.trim());
+  return f ? f.value.trim() : (r.name || k);
+}
+// 배치 방식: 2명이면 기본 마주보기(face). 한 방향(one)이면 align 'left'(모두 A 방향)/'right'(모두 B 방향). pairOn = 페어 정보 사용
+export const defaultArrange = () => ({ facing: 'face', align: 'left', pairOn: true });
+// 지금 실제로 쓰이는 배치: 'face'(마주보기, 2명 이하) | 'one'(한 방향). 페어 정보는 보이는 캐릭터가 정확히 2명 + 마주보기 + 켜짐일 때만 활성
+export function arrangeOf(p) {
+  const ar = { ...defaultArrange(), ...(p.arrange || {}) };
+  const n = visibleChars(p).length;
+  const mode = n >= 3 ? 'one' : n === 2 ? (ar.pairOn || ar.facing !== 'one' ? 'face' : 'one') : 'face';
+  return { ...ar, mode, n, pairActive: n === 2 && mode === 'face' && ar.pairOn !== false };
+}
+
 export function defaultRegionDesign(key) {
   if (key === 'A') return { accent: '#7f9cc4' };
   if (key === 'B') return { accent: '#d08c9c' };
@@ -169,7 +231,10 @@ export function newProject(name = '새 외관표') {
       A: { key: 'A', name: '캐릭터 A', design: defaultRegionDesign('A'), heroOverride: 'auto', modules: [] },
       pair: { key: 'pair', name: '페어', design: {}, modules: [] },
       B: { key: 'B', name: '캐릭터 B', design: defaultRegionDesign('B'), heroOverride: 'auto', modules: [] },
+      below: { key: 'below', name: '아래 섹션', design: {}, modules: [] },
     },
+    chars: ['A', 'B'],
+    arrange: defaultArrange(),
   };
 }
 
