@@ -85,6 +85,26 @@ export function analyzeCenter(project) {
   return { header, illust, info, free, sections };
 }
 
+// 두상 한 칸 폭: 기본 H×0.34(두상을 쌓은 높이가 H×0.85를 넘으면 그 안에 맞게 줄임, 최소 H×0.18) × 배율
+function shotColW(project, s, H) {
+  const shots = s.shots;
+  if (!shots.length) return 0;
+  const invSum = shots.reduce((t, c) => t + 1 / c.aspect, 0);
+  const SG = project.design.headshotGap ?? 7;
+  const target = H * 0.85;
+  // 기본 크기(배율 1)를 먼저 띠 안에 맞추고, 사용자가 정한 배율은 그 위에 곱함 → 배율을 바꾸면 늘 그만큼 커지고 작아짐
+  let cw = H * 0.34;
+  if (cw * invSum + (shots.length - 1) * SG > target + 0.5) cw = Math.max((target - (shots.length - 1) * SG) / invSum, H * 0.18);
+  return cw * scaleOf(shots[0].module);
+}
+// 모든 두상 크기 함께: 보이는 캐릭터의 두상 폭 중 가장 작은 값으로 통일
+function linkedShotW(project) {
+  if (!project.design.headshotLink) return null;
+  const H = project.design.bandHeight;
+  const ws = visibleChars(project).map((k) => shotColW(project, analyzeSide(project, k), H)).filter((w) => w > 0);
+  return ws.length ? Math.min(...ws) : null;
+}
+
 // ---------- 3단계: 캐릭터 비주얼 영역 크기·배치 (A 기준 로컬 좌표, 바깥=0) ----------
 function sizeSide(project, s, H, G) {
   const items = [];
@@ -108,15 +128,11 @@ function sizeSide(project, s, H, G) {
   const card = s.details ? (s.details.data.cardSize || H * 0.26) * scaleOf(s.details) : 0;
   // 상단 영역(두상 스택 + 보조 세로 이미지) 높이 목표: 디테일 첫 줄까지 밴드 높이 H 안에 들어가도록
   const topTarget = nDet ? Math.max(H - card - G, H * 0.45) : H * 0.85;
-  let cw = shots.length ? H * 0.34 * scaleOf(shots[0].module) : 0;
+  // 두상 폭: 디테일 도안과 상관없이 정함(도안을 넣거나 키워도 두상이 줄지 않음 → 도안은 두상 아래로 밀려 띠가 길어짐).
+  // '모든 두상 크기 함께'를 켜면 보이는 캐릭터 모두 같은 폭(가장 좁게 계산된 사람 기준)
+  let cw = shots.length ? (project._hsCw ?? shotColW(project, s, H)) : 0;
   let stackH = 0, cols = 0, rows = 0, detH = 0, detW = 0;
-  if (shots.length) {
-    stackH = cw * invSum + (shots.length - 1) * SG;
-    if (stackH > topTarget + 0.5) {
-      cw = Math.max((topTarget - (shots.length - 1) * SG) / invSum, H * 0.18);
-      stackH = cw * invSum + (shots.length - 1) * SG;
-    }
-  }
+  if (shots.length) stackH = cw * invSum + (shots.length - 1) * SG;
   let vH = (shots.length || nDet) ? Math.min(topTarget, H * 0.85) : H * 0.8;
   if (shots.length) vH = Math.min(vH, stackH);
   const vsizes = s.vsup.map((c) => {
@@ -401,6 +417,8 @@ function headerOnlyPair(pair) {
   return { ...(pair || EMPTY_REGION('pair')), modules: mods };
 }
 export function computeLayout(project) {
+  const lw = linkedShotW(project);
+  if (lw != null) project = { ...project, _hsCw: lw };
   const ar = arrangeOf(project);
   const vis = visibleChars(project);
   let kA = null, kB = null;

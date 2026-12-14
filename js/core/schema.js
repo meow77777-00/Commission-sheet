@@ -59,8 +59,11 @@ export const MODULE_TYPES = {
   appearance: {
     label: '외관 설명', regions: ['A', 'B'], multiple: false, role: 'info', order: 30,
     defaultStyle: { cardless: true },
-    create: () => ({ title: '외관', showTitle: false, html: '' }),
-    hasContent: (d) => !richEmpty(d.html),
+    // mode 'rows': 라벨(HAIR·FACE 같은 작은 칸) + 설명 글을 줄마다 씀. 'single'(기본): 한 칸에 씀. 두 방식의 글은 따로 보관(바꿔도 안 지워짐)
+    create: () => ({ title: '외관', showTitle: false, html: '', mode: 'single', rows: [], labelPos: 'left', labelStyle: 'fill', labelColor: null, labelTextColor: null, rowGap: 0.8 }),
+    hasContent: (d) => (d.mode === 'rows'
+      ? (d.rows || []).some((r) => String(r.label || '').trim() || !richEmpty(r.html))
+      : !richEmpty(d.html)),
   },
   details: {
     label: '외관 디테일 도안', regions: ['A', 'B'], multiple: false, role: 'details', order: 4,

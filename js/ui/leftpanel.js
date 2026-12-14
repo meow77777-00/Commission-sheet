@@ -142,13 +142,20 @@ export function mountLeftPanel(store, el) {
       listSec.append(card);
     });
 
+    lastAccSig = accSig();
     el.replaceChildren(tabs, regionSec, listSec, addSec);
     el.scrollTop = scrollTop;
   };
 
+  let lastAccSig = '';
+  function accSig() { const P = store.project; return charKeys(P).map((k) => k + ':' + (P.regions[k].design?.accent || '')).join('|'); }
   store.subscribe((r) => {
     // 텍스트 입력 중에는 패널을 다시 그리지 않음 (포커스·커서 유지)
     if (r.type === 'project' && r.label === 'input') {
+      // 캐릭터 색을 바꿨으면(오른쪽 패널) 탭·목록의 색 점도 새로 그림 — 왼쪽 패널에서 글을 쓰는 중이 아닐 때만
+      // (예전엔 점이 새로고침 전까지 예전 색으로 남아, 색이 저장되지 않은 것처럼 보였음)
+      const sig = accSig();
+      if (sig !== lastAccSig && !el.contains(document.activeElement)) { render(); return; }
       // 이름 입력 시 탭 라벨만 갱신
       const btns = el.querySelectorAll('.tabs button');
       for (const b of btns) { const k = b.dataset.tab; if (isCharKey(store.project, k)) b.lastChild.textContent = charName(store.project, k); }

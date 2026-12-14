@@ -260,17 +260,24 @@ function renderRelMap(project, b, ctx, colW, em) {
     const sz = measureInWrap(wrap, probe);
     labelCache.set(key, sz); return sz;
   };
+  // 같은 높이에 놓이는 두 사람(삼각형 아래 두 명 등)은 세로로 떼어 놓을 수 없으므로, 가로로 겹치지 않을 만큼은 늘 벌려 둠
+  // (예전: 칸이 좁거나 '간격'을 줄이면 이 둘이 겹친 채 세로 반지름만 계속 커져 관계도가 아래로 매우 길게 늘어났음)
+  let RxMin = 0;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    const dS = Math.abs(Math.sin(ang[i]) - Math.sin(ang[j])), dC = Math.abs(Math.cos(ang[i]) - Math.cos(ang[j]));
+    if (n >= 3 && dS < 0.05 && dC > 0.05) RxMin = Math.max(RxMin, (nodeW + 2 * em) / dC);
+  }
   const build = (Rx) => {
+    Rx = Math.max(Rx, RxMin);
     let Ry = n <= 2 ? 0 : Rx * ({ 3: 0.62, 4: 0.6, 5: 0.7, 6: 0.72 }[n] || 0.7);
     const pos = (R2) => ang.map((a) => ({ x: W / 2 + Rx * Math.cos(a), y: R2 * Math.sin(a) }));
-    for (let t = 0; t < 40 && n >= 3; t++) {
-      const Q = pos(Ry);
-      let ok = true;
-      for (let i = 0; i < n && ok; i++) for (let j = i + 1; j < n; j++) {
-        if (Math.abs(Q[i].x - Q[j].x) < nodeW + 2 * em && Math.abs(Q[i].y - Q[j].y) < nodeH + 5 * em) { ok = false; break; }
+    // 가로로 겹치는 두 사람은 위아래로 필요한 만큼만 떼어 놓음(한 번에 계산)
+    if (n >= 3) {
+      const Q = pos(1);
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const dS = Math.abs(Q[i].y - Q[j].y);
+        if (dS > 0.05 && Math.abs(Q[i].x - Q[j].x) < nodeW + 2 * em) Ry = Math.max(Ry, (nodeH + 5 * em) / dS);
       }
-      if (ok) break;
-      Ry *= 1.12;
     }
     const P = pos(Ry);
     // 화살표·글: 글이 있는 방향만
@@ -313,8 +320,11 @@ function renderRelMap(project, b, ctx, colW, em) {
   const need = D + 1 * em + 3 * em;
   let Rx = n === 1 ? 0 : (W - nodeW) / 2 / cosMax * spread;
   let G = build(Rx);
-  for (let t = 0; t < 40 && n >= 2 && (minGap(G) < need || G.short > 0); t++) { Rx *= 1.05; G = build(Rx); }
-  for (let t = 0; t < 8 && G.over > 1 && Rx > nodeW; t++) { Rx = Math.max(nodeW, Rx - G.over / cosMax - 2); G = build(Rx); }
+  // 관계 글끼리 겹치면(간격을 많이 줄였을 때) 겹치지 않을 만큼 다시 벌림 — 단, 간격 100%일 때 크기까지만(그 이상은 예전 그대로)
+  const Rfull = n === 1 ? 0 : (W - nodeW) / 2 / cosMax;
+  const labOv = (G0) => G0.labels.some((a2, i) => G0.labels.some((b2, j) => j > i && Math.min(a2.x + a2.w, b2.x + b2.w) - Math.max(a2.x, b2.x) > 1 && Math.min(a2.y + a2.h, b2.y + b2.h) - Math.max(a2.y, b2.y) > 1));
+  for (let t = 0; t < 40 && n >= 2 && (minGap(G) < need || G.short > 0 || (labOv(G) && Rx * 1.05 <= Rfull)); t++) { Rx *= 1.05; G = build(Rx); }
+  for (let t = 0; t < 8 && G.over > 1 && Rx > Math.max(nodeW, RxMin); t++) { Rx = Math.max(nodeW, RxMin, Rx - G.over / cosMax - 2); G = build(Rx); }
   const { P, lines } = G;
   const labels = G.labels.map((l) => ({ ...l, el: h('div', { class: 'rm-lab', style: { '--acc': acc(l.from), textAlign: l.align } }, l.txt) }));
   // 전체 범위 → 위쪽을 0으로

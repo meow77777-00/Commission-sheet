@@ -16,13 +16,20 @@ export function createRichText({ value = '', placeholder = '', onChange, minHeig
   body.innerHTML = sanitizeHtml(value);
   if (minHeight) body.style.minHeight = minHeight + 'px';
   let savedRange = null;
+  const inBody = (sel) => sel.rangeCount && body.contains(sel.anchorNode) && body.contains(sel.focusNode);
   const save = () => {
     const sel = window.getSelection();
-    if (sel.rangeCount && body.contains(sel.anchorNode)) savedRange = sel.getRangeAt(0).cloneRange();
+    if (inBody(sel)) savedRange = sel.getRangeAt(0).cloneRange();
   };
+  // 휴대폰에서 손가락으로 글을 고르면 mouseup·keyup이 오지 않아, 예전엔 그 전에 저장해 둔 범위(글 일부)에 서식이 들어갔음
+  // → 선택이 바뀔 때마다(selectionchange) 이 편집기 안이면 저장. 편집기가 화면에서 빠지면 듣기를 멈춤
+  const onSel = () => { if (!body.isConnected) { document.removeEventListener('selectionchange', onSel); return; } save(); };
+  document.addEventListener('selectionchange', onSel);
   const restore = () => {
+    const sel = window.getSelection();
+    if (inBody(sel) && document.activeElement === body) return; // 지금 선택이 편집기 안이면 그대로 씀
     body.focus();
-    if (savedRange) { const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(savedRange); }
+    if (savedRange) { sel.removeAllRanges(); sel.addRange(savedRange); }
   };
   const emit = () => {
     // 빈 편집기에 남는 <br> 정리
@@ -42,7 +49,9 @@ export function createRichText({ value = '', placeholder = '', onChange, minHeig
     else document.execCommand('insertText', false, text);
   });
 
-  const btn = (label, title, fn, style) => h('button', { type: 'button', title, html: label, style, onmousedown: (e) => e.preventDefault(), onclick: () => { restore(); fn(); emit(); save(); } });
+  // 버튼을 눌러도 편집기의 포커스·선택이 풀리지 않게 (마우스·터치 모두)
+  const keep = (e) => e.preventDefault();
+  const btn = (label, title, fn, style) => h('button', { type: 'button', title, html: label, style, onmousedown: keep, onpointerdown: keep, onclick: () => { restore(); fn(); emit(); save(); } });
   const colorBtn = (label, title, def, fn) => {
     const bar = h('i', { style: { background: def } });
     const inp = h('input', { type: 'color', value: def, title });
@@ -73,7 +82,7 @@ export function createRichText({ value = '', placeholder = '', onChange, minHeig
     colorBtn('A', '글자색', '#c0392b', (c) => cmd('foreColor', c)),
     colorBtn('<span style="background:#fff3a0;padding:0 3px;border-radius:4px">H</span>', '하이라이트', '#fff3a0', (c) => cmd('hiliteColor', c)),
     btn('<span style="text-decoration:line-through;padding:0 2px">H</span>', '하이라이트 지우기', () => clearHighlight(body)),
-    btn('<span style="color:#9a9a9a">흐리게</span>', '흐린 글씨 (보충 설명용 회색)', () => cmd('foreColor', '#9a9a9a')),
+    btn('<span style="color:#9a9a9a">흐리게</span>', '흐린 글씨 (보충 설명용 회색) — 이미 흐린 글을 고르고 다시 누르면 원래대로', () => toggleDim(body)),
     btn('⌫', '서식 모두 지우기', () => { cmd('removeFormat'); clearHighlight(body); }),
     h('span', { class: 'sep' }),
     sizeSel,
@@ -171,4 +180,55 @@ function clearHighlight(body) {
     if (el.tagName === 'SPAN' && !el.attributes.length) el.replaceWith(...el.childNodes);
   }
   for (const m of body.querySelectorAll('mark')) if (!range || range.intersectsNode(m)) m.replaceWith(...m.childNodes);
+}
+
+// 흐리게: 고른 글이 모두 흐린 회색이면 원래 색으로 되돌리고, 아니면 흐리게
+const DIM = 'rgb(154, 154, 154)';
+function textNodesIn(range) {
+  const out = [];
+  const root = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentNode : range.commonAncestorContainer;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = w.nextNode())) {
+    if (!range.intersectsNode(n) || !n.textContent.trim()) continue;
+    if (n === range.startContainer && range.startOffset >= n.length) continue;
+    if (n === range.endContainer && range.endOffset === 0) continue;
+    out.push(n);
+  }
+  return out;
+}
+const isDimEl = (el) => (el.style && el.style.color === DIM) || (el.tagName === 'FONT' && /^#9a9a9a$/i.test(el.getAttribute('color') || ''));
+function undim(el) {
+  if (el.style) el.style.removeProperty('color');
+  if (el.tagName === 'FONT') el.removeAttribute('color');
+  if (!el.getAttribute('style')) el.removeAttribute('style');
+  if ((el.tagName === 'SPAN' || el.tagName === 'FONT') && !el.attributes.length) el.replaceWith(...el.childNodes);
+}
+function toggleDim(body) {
+  const sel = window.getSelection();
+  if (!sel.rangeCount) return;
+  const range = sel.getRangeAt(0);
+  const nodes = range.collapsed ? [] : textNodesIn(range);
+  const allDim = nodes.length > 0 && nodes.every((t) => getComputedStyle(t.parentElement).color === DIM);
+  if (!allDim) { cmd('foreColor', '#9a9a9a'); return; }
+  // 되돌리기: 고른 글을 감싼 흐린 칸마다, 고른 부분만 떼어 내 그 칸의 색을 지움(고르지 않은 앞뒤는 흐린 채로 남음)
+  const els = [];
+  for (const t of nodes) for (let el = t.parentElement; el && el !== body; el = el.parentElement) if (isDimEl(el) && !els.includes(el)) els.push(el);
+  const live = range; // Range는 DOM이 바뀌어도 위치를 따라감
+  for (const el of els) {
+    const r0 = document.createRange(); r0.selectNodeContents(el);
+    if (live.compareBoundaryPoints(Range.START_TO_START, r0) > 0) {
+      const pre = document.createRange(); pre.setStart(r0.startContainer, r0.startOffset); pre.setEnd(live.startContainer, live.startOffset);
+      if (!pre.collapsed && pre.toString()) { const b = el.cloneNode(false); b.append(pre.extractContents()); el.before(b); }
+    }
+    const r1 = document.createRange(); r1.selectNodeContents(el);
+    if (live.compareBoundaryPoints(Range.END_TO_END, r1) < 0) {
+      const post = document.createRange(); post.setStart(live.endContainer, live.endOffset); post.setEnd(r1.endContainer, r1.endOffset);
+      if (!post.collapsed && post.toString()) { const a = el.cloneNode(false); a.append(post.extractContents()); el.after(a); }
+    }
+  }
+  // 떼어 낸 뒤 한꺼번에 색을 지우고, 고른 글을 다시 선택해 둠(한 번 더 누르면 다시 흐리게)
+  const first = nodes[0], last = nodes[nodes.length - 1];
+  for (const el of els) undim(el);
+  if (first.isConnected && last.isConnected) { const r = document.createRange(); r.setStart(first, 0); r.setEnd(last, last.length); sel.removeAllRanges(); sel.addRange(r); }
 }

@@ -57,6 +57,16 @@ export function moveSection(store, layout, node, dy) {
   return true;
 }
 
+// 모든 두상 크기 함께(design.headshotLink): 한 캐릭터 두상 배율을 바꾸면 모든 캐릭터 두상 배율을 같게 (잠긴 모듈은 그대로)
+export function syncHeadshotScale(p, scale) {
+  for (const k of regionKeys(p)) for (const m of p.regions[k].modules) {
+    if (m.type !== 'headshots') continue;
+    m.layout = { ...defaultLayout(), ...(m.layout || {}) };
+    if (m.layout.locked) continue;
+    if (Math.abs((scale || 1) - 1) < 1e-6) delete m.layout.scale; else m.layout.scale = scale;
+  }
+}
+
 export const SYM_MIN = 32, SYM_MAX = 480;
 
 // handle: 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w'
@@ -65,7 +75,7 @@ export function resizeNode(store, layout, node, newW, corner, newH = null) {
   const oldW = node.w, oldH = node.h;
   const wChanged = Math.abs(newW - oldW) >= 1, hChanged = newH != null && Math.abs(newH - oldH) >= 1;
   if (!wChanged && !hChanged) return;
-  withModule(store, node.moduleId, (m) => {
+  withModule(store, node.moduleId, (m, p) => {
     if (m.layout.locked) return;
     const isBlock = node.kind === 'block';
     // 상징물: 상자 크기를 바꾸면 칸(사진) 크기가 같은 비율로 커지고 작아짐 (상자는 늘 칸에 딱 맞음)
@@ -96,6 +106,7 @@ export function resizeNode(store, layout, node, newW, corner, newH = null) {
       }
     } else if (!isBlock) {
       m.layout.scale = Math.max(0.3, Math.min(3, (m.layout.scale || 1) * (newW / oldW)));
+      if (m.type === 'headshots' && p.design.headshotLink) syncHeadshotScale(p, m.layout.scale);
     } else {
       if (wChanged) m.layout.width = Math.max(120, Math.round(newW));
       if (hChanged) m.layout.minH = Math.max(0, Math.round(newH));
@@ -126,9 +137,10 @@ export function backToFlow(store, moduleId) {
 }
 
 export function resetModule(store, moduleId) {
-  withModule(store, moduleId, (m) => {
+  withModule(store, moduleId, (m, p) => {
     if (m.layout.locked) { toast('잠긴 모듈입니다. 잠금을 해제한 뒤 복원하세요'); return; }
     m.layout = defaultLayout();
+    if (m.type === 'headshots' && p.design.headshotLink) syncHeadshotScale(p, 1);
   });
 }
 

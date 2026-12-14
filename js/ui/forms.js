@@ -7,7 +7,7 @@ import { emptyImage, regionKeys, charKeys, charName } from '../core/schema.js';
 const findMod = (p, id) => { for (const k of regionKeys(p)) { const m = p.regions[k].modules.find((x) => x.id === id); if (m) return m; } return null; };
 import { openDetailEditor, newSheet } from '../editors/detail.js';
 import { DETAIL_BASES, BASE_ORDER, detailSVG, sheetTitle } from '../render/detail.js';
-import { uid, deepClone } from '../util.js';
+import { uid, deepClone, richEmpty as richEmptyStr } from '../util.js';
 import { iconBtn, rangeInput } from './widgets.js';
 import { openEyedropper, extractPalette } from '../editors/eyedropper.js';
 import { openImageEditor } from '../editors/imageedit.js';
@@ -756,8 +756,34 @@ export function buildModuleForm(store, regionKey, module, ext = {}) {
           h('button', { class: 'btn', onclick: () => add('tattoo') }, '+ 문신 보드')),
       ];
     }
-    case 'appearance':
-      return [titleField('외관'), field('외관 설명', rt('html', '외관 특징과 작업 시 참고 사항'))];
+    case 'appearance': {
+      const mode = d.mode === 'rows' ? 'rows' : 'single';
+      const modeSeg = field('쓰는 방식', seg(mode, [['single', '한 칸에 쓰기'], ['rows', '라벨 붙여 쓰기']], (v) => setS((x) => {
+        x.mode = v;
+        // 처음 라벨 방식으로 바꿀 때: 기본 라벨 3개, 한 칸에 써 둔 글은 첫 줄로 옮겨 보여 줌(원래 글도 그대로 보관)
+        if (v === 'rows' && !(x.rows || []).length) x.rows = [
+          { id: uid('ap'), label: 'HAIR', html: richEmptyStr(x.html) ? '' : x.html },
+          { id: uid('ap'), label: 'FACE', html: '' },
+          { id: uid('ap'), label: 'BODY', html: '' }];
+      })));
+      if (mode === 'single') return [titleField('외관'), modeSeg, field('외관 설명', rt('html', '외관 특징과 작업 시 참고 사항'))];
+      const rows = d.rows || [];
+      const mv = (i, dir) => setS((x) => { const j = i + dir; if (j < 0 || j >= x.rows.length) return; [x.rows[i], x.rows[j]] = [x.rows[j], x.rows[i]]; });
+      return [titleField('외관'), modeSeg,
+        h('div', { class: 'ap-edit' }, rows.map((r, i) => h('div', { class: 'ap-erow' },
+          h('div', { class: 'row ap-ehead' },
+            textInput(r.label || '', (v) => set((x) => { const rr = x.rows.find((y) => y.id === r.id); if (rr) rr.label = v; }, 'aplab-' + r.id), { placeholder: '라벨 (예: HAIR)' }),
+            iconBtn('up', '위로', () => mv(i, -1)), iconBtn('down', '아래로', () => mv(i, 1)),
+            iconBtn('trash', '이 줄 삭제', () => setS((x) => { x.rows = x.rows.filter((y) => y.id !== r.id); }), 'danger')),
+          createRichText({ value: r.html || '', placeholder: '설명 (글자 꾸미기·줄바꿈 그대로 가능)', onChange: (html) => set((x) => { const rr = x.rows.find((y) => y.id === r.id); if (rr) rr.html = html; }, 'aptxt-' + r.id) })))),
+        h('div', { class: 'tool-row' }, h('button', { class: 'btn', onclick: () => setS((x) => { x.rows = [...(x.rows || []), { id: uid('ap'), label: '', html: '' }]; }) }, '+ 줄 추가')),
+        field('라벨 위치', seg(d.labelPos || 'left', [['left', '왼쪽'], ['right', '오른쪽'], ['top', '위']], (v) => set((x) => { x.labelPos = v; }))),
+        field('라벨 모양', seg(d.labelStyle || 'fill', [['fill', '색 채우기'], ['outline', '테두리'], ['text', '글자만']], (v) => set((x) => { x.labelStyle = v; }))),
+        field('라벨 색', colorInput(d.labelColor || '', (v) => set((x) => { x.labelColor = v || null; }, 'aplabcolor'), { allowEmpty: true, placeholder: '캐릭터 색' })),
+        (d.labelStyle || 'fill') === 'fill' ? field('라벨 글자색', colorInput(d.labelTextColor || '', (v) => set((x) => { x.labelTextColor = v || null; }, 'aplabtext'), { allowEmpty: true, placeholder: '자동 (잘 보이는 색)' })) : null,
+        field('줄 사이 간격', rangeInput(d.rowGap ?? 0.8, { min: 0.2, max: 2.4, step: 0.1 }, (v) => set((x) => { x.rowGap = v; }, 'aprowgap'))),
+        h('div', { class: 'hint' }, '‘한 칸에 쓰기’로 돌아가도 각 방식에 써 둔 글은 지워지지 않아요.')];
+    }
     case 'callout':
       return [
         field('제목', textInput(d.title, (v) => set((x) => { x.title = v; }, 'title'))),

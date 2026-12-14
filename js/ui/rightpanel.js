@@ -7,7 +7,7 @@ import { icon } from './icons.js';
 import { pickFile } from '../core/assets.js';
 import { addFontFile } from '../core/fonts.js';
 import { imageTarget, openImageEditor } from '../editors/imageedit.js';
-import { makeFree, backToFlow, resetModule, resetAll, toggleLock, zOrder, duplicateModule, deleteModule, canGoFree } from '../core/commands.js';
+import { makeFree, backToFlow, resetModule, resetAll, toggleLock, zOrder, duplicateModule, deleteModule, canGoFree, syncHeadshotScale } from '../core/commands.js';
 
 // 상속 가능한 설정 항목: 직접 지정하지 않으면 상위(전체 → 영역 → 모듈) 값을 사용
 function ofield(label, own, inherited, build, onSet) {
@@ -199,8 +199,21 @@ export function mountRightPanel(store, el, canvas) {
         field('회전 (°)', rangeInput(L.rect.rot || 0, { min: -180, max: 180 }, (v) => setL((x) => { x.layout.rect.rot = v; }, 'rot'))));
     }
     if (isImage) {
-      if (!isFree) sz.append(field('이미지 크기 배율', rangeInput(L.scale || 1, { min: 0.3, max: 2.5, step: 0.05 }, (v) => setL((x) => { x.layout.scale = v; }, 'scale'))),
+      const linked = m.type === 'headshots' && !!P.design.headshotLink;
+      if (!isFree) sz.append(field('이미지 크기 배율', rangeInput(L.scale || 1, { min: 0.3, max: 2.5, step: 0.05 }, (v) => (linked
+          ? store.update((p) => syncHeadshotScale(p, v), { label: 'input', mergeKey: 'hs-scale-all' })
+          : setL((x) => { x.layout.scale = v; }, 'scale')))),
         h('div', { class: 'hint' }, '원본 비율을 유지한 채 크기만 바뀌고, 주변 요소는 자동으로 재배치됩니다.'));
+      if (m.type === 'headshots' && !isFree) {
+        sz.append(checkbox('모든 캐릭터 두상 크기 함께 맞추기', linked, (v) => store.update((p) => {
+          p.design.headshotLink = v;
+          // 켤 때: 지금 보고 있는 캐릭터의 두상 크기로 모두 맞춤
+          if (v) syncHeadshotScale(p, p.regions[region].modules.find((y) => y.id === m.id)?.layout?.scale || 1);
+        }, { label: 'struct' })),
+          h('div', { class: 'hint' }, linked
+            ? '켜져 있어요: 어느 캐릭터의 두상 크기를 바꿔도(배율·모서리 끌기·자동 배치 복원) 모든 캐릭터 두상이 같은 크기로 바뀝니다. 두상 장수가 달라 한 사람이 줄어들어야 하면 모두 그 크기에 맞춥니다.'
+            : '켜면 지금 캐릭터의 두상 크기로 모든 캐릭터 두상을 맞추고, 이후 한 번에 함께 조절됩니다.'));
+      }
     } else {
       sz.append(field('글자 크기 배율', rangeInput(L.scale || 1, { min: 0.5, max: 2.5, step: 0.05 }, (v) => setL((x) => { x.layout.scale = v; }, 'scale'))));
       if (!isFree) {

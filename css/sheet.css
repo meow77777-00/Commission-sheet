@@ -343,3 +343,23 @@
 .mb-kw:first-child, .tx-title + .mb-kw { margin: 0 0 .8em; }
 .mb-note { margin-top: .8em; text-align: center; }
 .rt hr { border: 0; border-top: 1px solid currentColor; opacity: .3; margin: .9em 0; }
+
+/* 외관 설명 — 라벨 붙여 쓰기 (HAIR · FACE 같은 작은 라벨 + 설명 글) */
+.ap-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: .9em; row-gap: var(--ap-gap, .8em); align-items: start; text-align: left; }
+.ap-rows.pos-right { grid-template-columns: minmax(0, 1fr) max-content; grid-auto-flow: dense; text-align: right; }
+.ap-rows.pos-right .ap-lab { grid-column: 2; }
+.ap-rows.pos-right .ap-txt { grid-column: 1; }
+.ap-rows.pos-top { grid-template-columns: minmax(0, 1fr); row-gap: 0; text-align: inherit; }
+.ap-rows.pos-top .ap-lab { margin-top: var(--ap-gap, .8em); }
+.ap-rows.pos-top .ap-lab:first-child { margin-top: 0; }
+.ap-rows.pos-top .ap-txt { margin-top: .35em; }
+.ap-rows.pos-top .ap-lab.empty { display: none; }
+.ap-rows.pos-top .ap-lab.empty + .ap-txt { margin-top: var(--ap-gap, .8em); }
+.ap-rows.pos-top .ap-lab.empty:first-child + .ap-txt { margin-top: 0; }
+.ap-lab > span { display: block; text-align: center; font-size: .96em; font-weight: 900; line-height: 1.2; letter-spacing: .05em; -webkit-text-stroke: .05em currentColor; white-space: nowrap; padding: .32em .6em; border-radius: .55em; margin-top: .08em;
+  background: var(--ap-lab, var(--accent)); color: var(--ap-lab-text, #fff); }
+.ap-rows.pos-top .ap-lab > span { display: inline-block; }
+.ap-lab.empty > span { visibility: hidden; padding-left: 0; padding-right: 0; }
+.ap-rows.ls-outline .ap-lab > span { background: transparent; color: var(--ap-lab, var(--accent)); box-shadow: inset 0 0 0 1.5px var(--ap-lab, var(--accent)); }
+.ap-rows.ls-text .ap-lab > span { background: transparent; color: var(--ap-lab, var(--accent)); padding-left: 0; padding-right: 0; text-align: left; }
+.ap-rows.ls-text.pos-right .ap-lab > span { text-align: right; }

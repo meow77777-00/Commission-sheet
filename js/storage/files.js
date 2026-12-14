@@ -8,7 +8,17 @@ export const FILE_FORMAT = 'appearance-sheet-project';
 export const blobToDataURL = (blob) => new Promise((res, rej) => {
   const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob);
 });
-export async function dataURLToBlob(url) { return (await fetch(url)).blob(); }
+// data: URL → Blob. fetch(data:)는 Claude 아티팩트 안에서 보안 정책으로 막혀 아이폰 사파리에서 'Load failed'가 났음 → 직접 풀어 씀
+export async function dataURLToBlob(url) {
+  const m = /^data:([^,]*?)(;base64)?,(.*)$/s.exec(String(url || ''));
+  if (!m) throw new Error('프로젝트 파일 안의 이미지 데이터를 읽을 수 없습니다');
+  const type = m[1] || 'application/octet-stream';
+  if (!m[2]) return new Blob([decodeURIComponent(m[3])], { type });
+  const bin = atob(m[3].replace(/\s/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
 
 // 파일 내려받기: 아티팩트 안에서는 downloads 기능, 그 밖에서는 일반 다운로드 링크
 let dlNs;
@@ -127,7 +137,7 @@ function stripData(type, d) {
   switch (type) {
     case 'profile': x.fields = x.fields.map((f) => ({ ...f, id: uid('f'), value: '' })); break;
     case 'personality': x.html = ''; x.tags = []; break;
-    case 'appearance': x.html = ''; break;
+    case 'appearance': x.html = ''; x.rows = (x.rows || []).map((r) => ({ ...r, id: uid('ap'), html: '' })); break; // 라벨 이름은 남기고 글만 비움
     case 'fullbody': case 'token': case 'pairIllust': clearImg(x.image); break;
     case 'headshots': x.images.forEach(clearImg); break;
     case 'details': x.sheets = x.sheets.map((s) => ({ ...s, id: uid('ds'), items: [], uploadAssetId: null })); break;
@@ -162,6 +172,12 @@ export function addCharacter(p) {
   const used = new Set(ck.map((x) => (p.regions[x].design?.accent || '').toLowerCase()));
   const accent = CHAR_COLORS.find((c) => !used.has(c.toLowerCase())) || CHAR_COLORS[ck.length % CHAR_COLORS.length];
   const modules = (src?.modules || []).map((m) => ({ ...deepClone(m), id: uid('m'), data: stripData(m.type, m.data), layout: defaultLayout() }));
+  // 모든 두상 크기 함께가 켜져 있으면 새 캐릭터 두상도 같은 배율로 시작
+  if (p.design?.headshotLink) {
+    const sc = src?.modules.find((m) => m.type === 'headshots')?.layout?.scale;
+    const hm = modules.find((m) => m.type === 'headshots');
+    if (hm && sc && sc !== 1) hm.layout.scale = sc;
+  }
   p.regions[k] = { key: k, name: `캐릭터 ${ck.length + 1}`, design: { ...deepClone(src?.design || {}), accent }, heroOverride: 'auto', hidden: false, modules };
   p.chars = [...ck, k];
   return k;

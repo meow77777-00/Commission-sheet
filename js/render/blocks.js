@@ -86,7 +86,19 @@ const RENDERERS = {
       tagList(d.tags, { shape: d.tagShape, fill: d.tagFill, color: d.tagColor })];
   },
   appearance(d) {
-    return [title(d.title, d.showTitle, d), rich(d.html)];
+    if (d.mode !== 'rows') return [title(d.title, d.showTitle, d), rich(d.html)];
+    // 라벨 + 설명: 한 표(grid)로 그려서 라벨 칸 폭이 모든 줄에서 같음(가장 긴 라벨 기준)
+    const rows = (d.rows || []).filter((r) => String(r.label || '').trim() || !richEmpty(r.html));
+    if (!rows.length) return [title(d.title, d.showTitle, d)];
+    const pos = ['left', 'right', 'top'].includes(d.labelPos) ? d.labelPos : 'left';
+    const ls = ['fill', 'outline', 'text'].includes(d.labelStyle) ? d.labelStyle : 'fill';
+    const box = h('div', { class: `ap-rows pos-${pos} ls-${ls}` }, rows.flatMap((r) => [
+      h('div', { class: 'ap-lab' + (String(r.label || '').trim() ? '' : ' empty') }, h('span', {}, r.label || '')),
+      rich(r.html, 'rt ap-txt')]));
+    box.style.setProperty('--ap-gap', (d.rowGap ?? 0.8) + 'em');
+    if (d.labelColor) { box.style.setProperty('--ap-lab', d.labelColor); box.style.setProperty('--ap-lab-text', readableOn(d.labelColor)); }
+    if (d.labelTextColor) box.style.setProperty('--ap-lab-text', d.labelTextColor);
+    return [title(d.title, d.showTitle, d), box];
   },
   callout(d, el) {
     el.classList.add('callout');
